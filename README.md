@@ -1,5 +1,9 @@
 # EMBERLEDGER — Spend Momentum, Redraw the Battlefield
 
+[![make.fun bounty](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600.svg)](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600)
+[![rank](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600/xiaorong24sm/makefun-emberledger/rank.svg)](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600)
+[![reward](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600/xiaorong24sm/makefun-emberledger/reward.svg)](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600)
+
 A turn-based tactics game where the battlefield itself is a resource.
 Earn shared **Momentum** from kills, ley tiles and rallies, then spend it
 mid-battle to **RAISE** walls (-3), **FLOOD** tiles (-3) and **IGNITE**
