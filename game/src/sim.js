@@ -77,7 +77,7 @@ export const DIRS = [[1,0],[-1,0],[0,1],[0,-1]];
 const scanTiles = (pred) => { const tiles = [];
  for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++)
   if (pred(x, y)) tiles.push({ x, y }); return tiles; };
-// Dijkstra: seeds + expand(node, relax); Map key->{x,y,cost,from}.
+// Dijkstra: seeds + expand(node, relax); key->{x,y,cost,from}.
 // Shared by moveRange and ai escort routing.
 export function dijkstra(seeds, expand) {
  const best = new Map(), queue = [];
@@ -152,7 +152,7 @@ function hurt(state, unit, dmg, events, source) {
   if (unit.side === 'player') state.deaths++;
  }
 }
-// ---- player verbs: move, attack, reshape, ability ----
+// ---- player verbs ----
 export function doMove(state, unit, x, y) {
  const events = []; if (unit.ap < 1 || !unit.alive) return events; const range = moveRange(state, unit);
  if (!range.has(key(x, y))) return events; const path = pathTo(range, x, y); const from = { x: unit.x, y: unit.y }; unit.x = x; unit.y = y; unit.ap -= 1; const t = terrainAt(state, x, y);
@@ -199,7 +199,7 @@ const RESHAPE_DELTA = { raise: 'raises', flood: 'floods', ignite: 'ignites' }; e
  state.delta.momentumSpent += cost; state.delta.reshapes++; state.delta[RESHAPE_DELTA[reshapeId]]++;
  if (freeCost === null) state.reshapesThisTurn++; state.grid[y][x] = RESHAPE_RESULT[reshapeId];
  const verb = RESHAPES.find((r) => r.id === reshapeId).name; events.push({ type: 'reshape', reshapeId, x, y, cost,
-  banner: verb + '  -' + cost + ' MOMENTUM' }); log(state, verb + ' at ' + (x + 1) + ',' + (y + 1) + ' for ' + cost + ' Momentum.'); return events;
+  banner: verb + '  -' + cost + ' MOMENTUM' }); log(state, verb + ' at ' + 'ABCDEFGHJK'[x] + (y + 1) + ' for ' + cost + ' Momentum.'); return events;
 }
 export function abilityCost(state, unit) {
  const ab = typeOf(unit).ability; if (!ab) return 99; return max(0, ab.cost - (has(state, 'ability-1') ? 1 : 0));

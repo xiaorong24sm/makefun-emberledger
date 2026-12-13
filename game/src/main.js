@@ -322,7 +322,7 @@ function stageShot(shot) {
   G.facing.set(u.id, -1); }); state.delta = { kills: 3, reshapes: 4, floods: 2, ignites: 1, raises: 1,
   momentumSpent: 11, counters: 2, heals: 1, leyTurns: 3 };
  state.log = ['Battle 9/12 — Floodgate Ledger', 'Stormcaller chains lightning through floodwater.',
-  'FLOOD at 6,5 for 3 Momentum.', 'Raider is crossed out. +2 Momentum (kill).',
+  'FLOOD at F5 for 3 Momentum.', 'Raider is crossed out. +2 Momentum (kill).',
   'Ley tiles grant Momentum.', 'Stormcaller preview: 98% hit, 7 damage.']; const storm = state.units.find((u) => u.typeId === 'stormcaller');
  const brute = state.units.find((u) => u.typeId === 'brute'); G.selectedId = storm.id; if (shot === 'cover') {
   G.mode = 'move'; G.hoverTile = { x: brute.x, y: brute.y };

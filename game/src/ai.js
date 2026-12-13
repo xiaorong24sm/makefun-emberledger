@@ -2,7 +2,7 @@
 import { typeById, typeOf } from './data.js'; import { dist, terrainAt, unitAt, moveRange, canAttack, attackPreview, doMove, doAttack,
  startTurn, checkEnd, objectiveTiles, log, key, aliveUnits, unitName, byId,
  dijkstra, DIRS, inBounds } from './sim.js';
-const nearest = (unit, list) => [...list].sort((a, b) => dist(unit, a) - dist(unit, b))[0];
+const { abs, min, max } = Math; const nearest = (unit, list) => [...list].sort((a, b) => dist(unit, a) - dist(unit, b))[0];
 const rushTarget = (state, unit, rush) => rush
  ? (objectiveTiles(state, 'shrine')[0] || pickTarget(state, unit)) : pickTarget(state, unit);
 function pickTarget(state, unit) {
@@ -17,9 +17,9 @@ function pickTarget(state, unit) {
  return nearest(unit, foes);
 }
 function tileScore(state, unit, tile, target) {
- const ai = typeOf(unit).ai; const d = Math.abs(tile.x - target.x) + Math.abs(tile.y - target.y);
+ const ai = typeOf(unit).ai; const d = abs(tile.x - target.x) + abs(tile.y - target.y);
  const t = terrainAt(state, tile.x, tile.y); let score = 0; if (ai === 'kite') {
-  score -= Math.abs(d - unit.rMax) * 3;         // stay at max range
+  score -= abs(d - unit.rMax) * 3;         // stay at max range
   if (d < unit.rMin) score -= 20;
  } else {
   score -= d * 3; if (d >= unit.rMin && d <= unit.rMax) score += 12;
@@ -34,7 +34,7 @@ function bestAttack(state, unit) {
  }
  return best;
 }
-// ---- specials: planSpecial pure, trySpecial applies. Heal first.
+// ---- specials: planSpecial pure, trySpecial applies ----
 const SPECIAL_KIND = { igniter: 'ignite', raiser: 'raise', support: 'flood' };
 function planSpecial(state, unit, assumeAp) { // forecast assumes fresh 2 AP (upkeep resets)
  if (unit.specialUsed || (assumeAp ?? unit.ap) < 1) return null; const ai = typeOf(unit).ai;
@@ -62,7 +62,7 @@ function trySpecial(state, unit) {
  unit.specialUsed = true; unit.ap -= 1;
  if (plan.kind === 'heal') {
   const hurt = byId(state, plan.targetId);
-  hurt.hp = Math.min(hurt.maxHp, hurt.hp + plan.amount);
+  hurt.hp = min(hurt.maxHp, hurt.hp + plan.amount);
   log(state, 'Tide Shaman mends ' + unitName(hurt) + ' for 8.');
   return [{ type: 'heal', unitId: hurt.id, amount: plan.amount, x: hurt.x, y: hurt.y }];
  }
@@ -82,7 +82,7 @@ function bestMoveTile(state, unit, target, rush) {
  }
  return bestTile && bestScore > stayScore ? bestTile : null;
 }
-// ---- per-foe turn: special behaviour, move, attack ----
+// ---- per-foe turn ----
 function enemyAct(state, unit) {
  if (!unit.alive || unit.ap < 1 || state.result) return []; const ai = typeOf(unit).ai;
  const shrineRush = state.battle.objective === 'defend' &&
@@ -108,7 +108,7 @@ export function exitDistanceField(state) {
   });
  return new Map([...best].map(([k, v]) => [k, v.cost]));
 }
-// ---- escort pathing and the enemy phase ----
+// ---- escort + enemy phase ----
 export function moveEscort(state) {
  const esc = byId(state, state.escortId); if (!esc || !esc.alive || state.result) return [];
  const field = exitDistanceField(state); if (!field.size) return []; const curD = field.get(key(esc.x, esc.y));
@@ -140,9 +140,8 @@ export function runEnemyPhase(state) {
 }
 
 
-// ---- intent forecast (pure): mirrors enemyAct in phase order;
-// forecast moves/specials/heals apply for later foes, then undo.
-// [{unitId, kind, tx, ty, targetId?, hit?, dmg?, special?}]
+// ---- intent forecast (pure, phase order): forecast moves, specials,
+// heals and damage apply for later foes, then undo. [{unitId,kind,...}]
 export function forecastIntents(state) {
  const out = [], undo = []; if (state.result) return out;
  const attackIntent = (base, unit, foe, extra = {}) => {
@@ -161,7 +160,7 @@ export function forecastIntents(state) {
    state.grid[ty][tx] = { ignite: 'fire', flood: 'water', raise: 'wall' }[special.kind];
   } else if (special) { // heal lands for later foes
    const hurt = byId(state, special.targetId), hp = hurt.hp;
-   undo.push(() => { hurt.hp = hp; }); hurt.hp = Math.min(hurt.maxHp, hp + special.amount);
+   undo.push(() => { hurt.hp = hp; }); hurt.hp = min(hurt.maxHp, hp + special.amount);
   }
   const base = { ...(special ? { special } : {}), unitId: unit.id };
   const atk = rush ? null : bestAttack(state, unit);
@@ -185,6 +184,12 @@ export function forecastIntents(state) {
      intent = p2 || { ...base, kind: 'advance', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y };
     }
    }
+  }
+  if (intent?.kind === 'attack') { // damage lands (shield first), so later
+   const t = byId(state, intent.targetId), { hp, shield, alive } = t;
+   undo.push(() => Object.assign(t, { hp, shield, alive })); // foes retarget
+   t.shield = max(0, shield - intent.dmg); // fallen retargeted, chains show
+   t.hp = max(0, hp - max(0, intent.dmg - shield)); if (!t.hp) t.alive = false;
   }
   if (intent && intent.dx !== undefined) { // foe ends its turn there
    const { x, y } = unit; undo.push(() => { unit.x = x; unit.y = y; });
