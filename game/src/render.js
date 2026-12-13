@@ -1,4 +1,4 @@
-// EMBERLEDGER renderer: canvas, reads G, registers buttons.
+// EMBERLEDGER renderer: canvas, reads G.
 // Sections: primitives, terrain, characters, board, rail, menus.
 import { GRID_W, GRID_H, TERRAIN, CHAR_TERRAIN, RESHAPES, CLASSES, FOES, BATTLES, RELICS, MEDALS,
 SPEC_LINE, typeById, typeOf } from './data.js'; import { terrainAt, unitAt, moveRange, canAttack, attackPreview, abilityTargets, abilityCost,
@@ -16,7 +16,7 @@ const save = () => C.save(), restore = () => C.restore(); // C set by render()
 const alpha = (v) => { C.globalAlpha = v; }, dash = (a) => C.setLineDash(a);
 const frect = (...a) => C.fillRect(...a), srect = (...a) => C.strokeRect(...a);
 const bob = (G, time, phase, amp) => G.reducedMotion ? 0 : sin(time / 460 + phase) * amp;
-// Shared draw primitives: paint/pen style, rect/disc/ell fill, ring/seg stroke.
+// Draw primitives: paint/pen, rect/disc/ell, ring/seg.
 function paint(c) { C.fillStyle = c; }
 function pen(c, w) { C.strokeStyle = c; if (w) C.lineWidth = w; }
 function rect(x, y, w, h, c) { C.fillStyle = c; frect(x, y, w, h); }
@@ -44,7 +44,7 @@ function rrBox(x, y, w, h, r, col, edge, lw = 1.5) { // rounded box, fill + opti
 paint(col); rr(x, y, w, h, r); fill(); if (edge) { pen(edge, lw); stroke(); }
 }
 function panel(x, y, w, h, col = PANEL) { rrBox(x, y, w, h, 10, col, LINE); }
-// Terrain label pill: dark ground keeps +HIT/+1/GATE readable on any tile.
+// Label pill: dark ground, readable on any tile.
 function tileTag(x, y, w, label, col, size = 11) { rrBox(x, y, w, 17, 6, '#120c06d9'); ctext(label, x + w / 2, y + 8.5, size, col); }
 const highTag = (x, y) => tileTag(BX + x * TILE + 4, BY + y * TILE + 4, 38, '+HIT', GOLD);
 function box(x, y, w, h, col, lw = 1.5) { rect(x, y, w, h, col); pen(OUTLINE, lw); srect(x, y, w, h); }
@@ -70,7 +70,7 @@ ctext(label, x + w / 2, y + h / 2 - (opts.sub ? 8 : 0), opts.size || 16,
 if (opts.sub) ctext(opts.sub, x + w / 2, y + h / 2 + 12, 11.5, opts.disabled ? '#5a4e3a' : GOLD, 700);
 if (!opts.disabled) G.buttons.push({ x, y, w, h, action });
 }
-// ---- chrome: spec strip, top bar ----
+// ---- chrome ----
 function specStrip(G) {
 rect(0, H - 26, W, 26, '#120e09');
 ctext(SPEC_LINE + ' · COLLECTION ' + collectionLine(G.profile),
@@ -104,7 +104,7 @@ rect(cx - 2, cy + s * 0.55, 4, s * 0.45, '#3a2a18'); for (let i = 0; i < 3; i++)
 }
 paint('#beffaa80'); disc(cx - s * 0.12, cy - s * 0.72, 2.2);
 }
-// ---- terrain tiles (seeded, animated) ----
+// ---- terrain tiles ----
 function drawTerrain(t, gx, gy, time) {
 const s = TILE; const x = BX + gx * s, y = BY + gy * s; const cx = x + s / 2, cy = y + s / 2;
 const [a, b] = TERRAIN_COLORS[t]; const even = (gx + gy) % 2 === 0; const grad = vgrad(x, y, y + s, even ? b : a, even ? a : b);
@@ -204,7 +204,7 @@ if (t === 'forest') {
  tileTag(cx - 27, cy + 24, 54, t.toUpperCase(), col);
 }
 }
-// ---- unit glyphs (badge icons) ----
+// ---- unit glyphs ----
 function drawGlyph(shape, cx, cy, s, color) {
  C.strokeStyle=color; C.fillStyle=color; C.lineWidth=max(1.6,s/9); C.lineCap='round'; C.lineJoin='round'; const u=s/20;
  const path=(pts)=>{begin();pts.forEach(([a,b],i)=>i?line(cx+a*u,cy+b*u):C.moveTo(cx+a*u,cy+b*u));};
@@ -232,8 +232,8 @@ function drawGlyph(shape, cx, cy, s, color) {
   default: disc(cx,cy,8*u);
  }
 }
-// ---- procedural characters: art, weapons, heads, bodies ----
-// Art table rows: 'id body head weapon extra' per unit type.
+// ---- procedural characters ----
+// Art rows: 'id body head weapon extra'.
 export const UNIT_ART = Object.fromEntries([
  'vanguard armor plume shieldSword cape', 'lancer armor helm spear pennant', 'archer cloak hood bow quiver',
  'pyromancer robe hood staffFlame emberTrim', 'hydromancer robe hood staffDrop waveTrim', 'stormcaller robe spiky staffBolt tornCloak',
@@ -472,7 +472,7 @@ const weaponHead = () => { drawWeapon(wp, t, o.attack || 0, time); drawHead(hd, 
 const belt = (w, y, h, r) => { rect(-w * bulk, y, 2 * w * bulk, h, '#3a2a18'); dot(0, y + h / 2, r, GOLD); };
 const shadeSide = (w, top, bottom, left) =>
  pp([[-w * bulk, top], [0, top], [-1, bottom], [-left * bulk, bottom]], dark, false);
-// Armor/cloak torso: trapezoid + shadow side + belt.
+// Torso: trapezoid + shadow + belt.
 const torso = (w, bottom, beltW, beltY, beltH, r) => {
  pp([[-w * bulk, -46], [w * bulk, -46], [(w - 2) * bulk, bottom], [-(w - 2) * bulk, bottom]], main);
  shadeSide(w, -46, bottom, w - 2); belt(beltW, beltY, beltH, r); };
@@ -582,7 +582,7 @@ if (o.badge !== false) {
  drawGlyph(t.shape, bx, by, 13.4 * scale, t.color);
 }
 }
-// ---- units on the board, overlays, price chips ----
+// ---- board units, overlays, chips ----
 function drawUnit(G, unit, time) {
 const t = typeOf(unit); const off = G.animOffsets.get(unit.id) || { x: 0, y: 0 };
 const c = tc(unit.x, unit.y); const cx = c.x + off.x, baseY = c.y + 26 + off.y; const moving = G.animOffsets.has(unit.id) && off.path;
@@ -618,7 +618,7 @@ cx = max(BX + w / 2, min(BX + BOARD.w - w / 2, cx)); cy = max(BY + 16, cy); // s
 rrBox(cx - w / 2, cy - size * 0.82, w, size * 1.64, 7, '#100b06eb', color, 1.8);
 ctext(label, cx, cy + 0.5, size, color); return w;
 }
-// Chip on the arrow between two tiles: clear of both units' heads.
+// Chip rides the arrow, clear of both heads.
 const midChip = (a, b, dy, label, col, size) => chip((a.x + b.x) / 2, min(a.y, b.y) + dy, label, col, size);
 function tileRect(x, y, fill, stroke, lw = 2) {
 const px = BX + x * TILE, py = BY + y * TILE;
@@ -738,7 +738,7 @@ function curvedArrow(G,a,b,col,w,al,time){ // dashed telegraph arrow, tile cente
  poly([[b.x,b.y-44],[b.x-cos(ang-0.45)*16,b.y-44-sin(ang-0.45)*16],
   [b.x-cos(ang+0.45)*16,b.y-44-sin(ang+0.45)*16]]); fill(); restore();
 }
-// Special badge: kind picks its tile corner, so two never overlap.
+// Special badge: corner per kind, never overlaps.
 const SPECIAL_ICON = { ignite: ['flame', EMBER, 25, -25], flood: ['drop', BLUE, -25, -25],
  raise: ['tower', '#cfd6dd', 25, 25], heal: ['cross', GREEN, -25, 25] };
 const SPECIAL_LABEL = { ignite: 'IGNITE!', flood: 'FLOOD!', raise: 'RAISE WALL', heal: 'HEAL +8' };
@@ -770,12 +770,12 @@ function drawIntents(G, time) { // telegraphed foe attacks + specials + shrine r
   const b = tc(it.tx, it.ty);
   curvedArrow(G, tc(foe.x, foe.y), b, it.kind === 'shrine' ? GOLD : RED,
    focus ? 3.4 : 2.2, focus ? 0.95 : 0.4, time);
-  // Intent chip on its arrow midpoint, above the preview chip's lane.
+  // Intent chip above the preview lane.
   if (focus || it.lethal) midChip(tc(foe.x, foe.y), b, -84, it.kind === 'shrine' ? 'SHRINE!' :
    '!' + (it.lethal ? ' LETHAL ' : ' ~') + it.dmg + ' DMG', it.lethal ? GOLD : BLUSH, 12.5);
  }
 }
-// ---- battle effects: flips, deaths, projectiles, rings ----
+// ---- battle effects ----
 const ageOf = (fx, dur, time) => (time - fx.born) / dur; // 0..1 over the effect
 const ageIn = (fx, dur, time) => { const a = ageOf(fx, dur, time); return a >= 0 && a <= 1 ? a : -1; };
 function drawFx(G, time) {
@@ -848,14 +848,14 @@ for (let y = 0; y < GRID_H; y++)
 const selected = state.units.find((u) => u.id === G.selectedId && u.alive); drawOverlays(G, selected, time);
 const units = aliveUnits(state).sort((a, b) => a.y - b.y);
 for (const unit of units) drawUnit(G, unit, time);
-// +HIT over occupants.
+// +HIT redrawn over occupants.
 for (const unit of units) if (terrainAt(state, unit.x, unit.y) === 'high') highTag(unit.x, unit.y);
 drawIntents(G, time);
 drawTargetPreview(G, selected, time); drawFx(G, time);
 drawBannerAndFloats(G, time); restore(); drawRail(G, selected, time);
 drawActionBar(G, selected); if (G.screen === 'settlement') drawSettlement(G);
 }
-// First-battle coaching from live state.
+// First-battle coaching.
 export function tutorialHint(state, battleIndex) {
  if (battleIndex !== 0 || !state || state.result || state.phase !== 'player') return '';
  const allies = aliveUnits(state, 'player');
@@ -868,7 +868,7 @@ export function tutorialHint(state, battleIndex) {
   return 'Hint: spend Momentum below — IGNITE -2, FLOOD / RAISE -3 redraw the field. Red arrows forecast foe attacks; wall or flood to break them.';
  return '';
 }
-// ---- info rail: Momentum, unit, preview/intent, log ----
+// ---- info rail ----
 function drawRail(G, selected, time) {
 const state = G.battle, rw = RAIL_W - 32; let y = BY;
 const railPanel = (h) => panel(RAIL_X, y, RAIL_W, h); railPanel(108);
@@ -896,7 +896,7 @@ text(objectiveLine(state), RX, y + 97, 14.5); y += 118; railPanel(178); if (sele
  terr === 'high' ? ' (+10% hit, +1 dmg)' : terr === 'water' ? ' (+40% to be hit, slow)' :
  terr === 'ley' ? ' (+Momentum each turn)' : terr === 'fire' ? ' (burns 3/turn)' : ''),
  RX + 96, y + 100, RAIL_W - 128, 14, GOLD, 17);
- // Battle stats include relic buffs; the codex lists base stats.
+ // Rail stats include relics; codex is base.
  const buffs = [[selected.maxHp - t.hp, 'HP'], [selected.atk - t.atk, 'ATK'],
   [selected.def - t.def, 'DEF'], [selected.move - t.move, 'MOVE']]
   .filter(([d]) => d > 0).map(([d, k]) => '+' + d + ' ' + k);
@@ -963,7 +963,7 @@ button(G, RAIL_X + RAIL_W - 100, y + 6, 84, 24, 'UNDO MOVE', 'undo',
  text(trimmed, RX, logY + i * 20, 13.5, i === lines.length - 1 ? INK : DIM);
 });
 }
-// ---- action bar, banner, settlement ----
+// ---- action bar, banner ----
 function drawActionBar(G, selected) {
 const state = G.battle; const y = BY + BOARD.h + 8; const h = 36; let x = BX; const reshapeBtn = (r) => {
  const cost = reshapeCost(state, r.id); const afford = state.momentum >= cost && state.reshapesThisTurn < 2 && state.phase === 'player' && !G.busy;
@@ -988,7 +988,7 @@ function drawBannerAndFloats(G, time) {
 if (G.banner && time < G.banner.until) {
  const remain = G.banner.until - time; const fade = min(1, remain / 350, (G.banner.dur - remain) / 150 + 0.2); save();
  alpha(max(0, min(1, fade))); const slide = G.reducedMotion ? 0 : max(0, 26 * (1 - (G.banner.dur - remain) / 220));
- // Ribbon in the top bar (y 3..49): never covers a tile.
+ // Top-bar ribbon: never covers a tile.
  C.font = font(800, 25); const tw = C.measureText(G.banner.text).width;
  C.font = font(700, 13); const sw = G.banner.sub ? C.measureText(G.banner.sub).width : 0;
  const w = min(760, max(320, tw + 56, sw + 44)); const h = G.banner.sub ? 46 : 34;
@@ -1090,13 +1090,13 @@ ctext('Campaign ' + cleared + '/12 · Stars ' + Object.values(p.stars).reduce((a
  'Codex ' + p.codex.length + '/24 · Relics ' + p.relics.length + '/24 · Medals ' + p.medals.length + '/36',
  HW, 650, 16, DIM, 600);
 }
-// Scout intel: counter tip, first two distinct foes.
+// Scout intel: counter tip.
 const COUNTERS = Object.fromEntries(('shaman:focus the Tide Shaman first|sapper:rush the Sapper before walls split you|cultist:spread out vs Ember Cultist fire|crossbowman:break Crossbowman line of sight|hound:screen wounded allies from Ash Hounds|wraith:walls stop Ink Wraiths, forests do not|brute:flood and kite the Brute|golem:bypass or burn down the Golem|revenant:bait the Revenant, then gang up|warlord:flood the Warlord lane, spend it all|slinger:flood Slinger footing|raider:wall or flood Raider lanes').split('|').map((r) => r.split(':')));
 export function scoutTip(battle) {
  const ids = [...new Set(battle.foes.map(([id]) => id))].filter((id) => COUNTERS[id]);
  return 'Counter: ' + ids.slice(0, 2).map((id) => COUNTERS[id]).join('; ') + '.';
 }
-// Squad synergy from real ability kinds.
+// Squad synergy tags.
 export function squadTags(squadIds) {
  const squad = squadIds.map(typeById).filter(Boolean), kinds = new Set(squad.map((c) => c.ability.kind));
  const cheap = ['raise', 'flood', 'ignite'].filter((k) => kinds.has(k));
@@ -1133,7 +1133,7 @@ if (fb.unlock >= 0) lt('Victory unlocks: ' + CLASSES[fb.unlock].name, 896, 378, 
 const locked = focus > 0 && !p.cleared.includes(focus - 1) && !p.cleared.includes(focus);
 button(G, 896, 388, 336, 36, locked ? 'LOCKED — CLEAR BATTLE ' + focus : 'FIGHT ▸',
  'battle:' + focus, { color: GOLD, size: 18, disabled: locked });
- // Scout strip: route preview (terrain, spawns, foes).
+ // Scout strip: route preview.
  panel(24, 364, 824, 76); fb.map.forEach((row, gy) => [...row].forEach((ch, gx) =>
   rect(42 + gx * 8, 370 + gy * 8, 7, 7, TERRAIN_COLORS[CHAR_TERRAIN[ch] || 'plain'][1])));
  const mk = (x, y) => [45.5 + x * 8, 373.5 + y * 8];
@@ -1224,7 +1224,7 @@ backdrop(time); topBar(G, 'How to play'); panel(190, 78, 900, 560); const lines 
 }
 backButton(G);
 }
-// ---- entry: dispatch by screen, spec strip always ----
+// ---- entry: screen dispatch ----
 const SCREENS = { title: drawTitle, atlas: drawAtlas, collection: drawCollection,
  draft: drawDraft, help: drawHelp }; // battle/settlement fall through
 export function render(G, CTX, time) { C = CTX;

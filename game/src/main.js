@@ -214,7 +214,7 @@ function handleAction(action) {
   G.mode = G.mode === action ? 'move' : action; sfx.select();
  } else if (action.startsWith('mode:')) { G.mode = action.slice(5); sfx.select(); }
  else if (action === 'wait') {
-  const sel = selected(); if (sel) { sel.ap = 0; G.undo = null; sfx.select(); advanceSelection(); }
+  const sel = selected(); if (sel && sel.side === 'player') { sel.ap = 0; G.undo = null; sfx.select(); advanceSelection(); }
  } else if (action === 'undo') undoMove();
  else if (action === 'surrender') {
   if (G.battle && !G.busy && (G.battle.stale || 0) >= 3) { G.undo = null; present(surrender(G.battle)); }

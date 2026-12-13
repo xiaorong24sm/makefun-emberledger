@@ -53,7 +53,9 @@ export function createBattle(opts) {
 export function log(state, text) {
  state.log.push(text); if (state.log.length > 40) state.log.shift();
 }
-export const has = (state, hook) => state.hooks.includes(hook); export const terrainAt = (state, x, y) => state.grid[y][x];
+export const has = (state, hook) => state.hooks.includes(hook);
+const ph = (s, u, h) => u.side === 'player' && has(s, h);
+export const terrainAt = (state, x, y) => state.grid[y][x];
 export const unitAt = (state, x, y) => state.units.find((u) => u.alive && u.x === x && u.y === y) || null;
 export const byId = (state, id) => state.units.find((u) => u.id === id) || null;
 export const foesOf = (state, unit) => state.units.filter((u) => u.alive &&
@@ -125,12 +127,12 @@ export function canAttack(state, att, def) {
 }
 export function attackPreview(state, att, def, isCounter = false) {
  const attT = terrainAt(state, att.x, att.y), defT = terrainAt(state, def.x, def.y); let hit = 85;
- if (attT === 'high' && defT !== 'high') hit += 10 + (att.side === 'player' && has(state, 'high+10') ? 10 : 0);
+ if (attT === 'high' && defT !== 'high') hit += 10 + (ph(state, att, 'high+10') ? 10 : 0);
  if (defT === 'high' && attT !== 'high') hit -= 10; if (defT === 'forest' && att.typeId !== 'wraith') hit -= TERRAIN.forest.cover;
  if (defT === 'water') hit += 40; // flooded ground: easy mark, conducts
- if (att.side === 'player' && has(state, 'hit+5')) hit += 5; if (isCounter) hit -= 15; hit = max(35, min(98, hit));
+ if (ph(state, att, 'hit+5')) hit += 5; if (isCounter) hit -= 15; hit = max(35, min(98, hit));
  let dmg = max(1, att.atk - def.def - TERRAIN[defT].def); if (attT === 'high' && defT !== 'high') dmg += 1;
- if (isCounter) dmg = max(1, round(dmg * (att.side === 'player' && has(state, 'counter+20') ? 0.8 : 0.6)));
+ if (isCounter) dmg = max(1, round(dmg * (ph(state, att, 'counter+20') ? 0.8 : 0.6)));
  const lethal = dmg >= def.hp + def.shield; let counter = null; if (!isCounter && !lethal && canAttack(state, def, att)) {
   counter = attackPreview(state, def, att, true);
  }
@@ -154,7 +156,7 @@ function hurt(state, unit, dmg, events, source) {
 export function doMove(state, unit, x, y) {
  const events = []; if (unit.ap < 1 || !unit.alive) return events; const range = moveRange(state, unit);
  if (!range.has(key(x, y))) return events; const path = pathTo(range, x, y); const from = { x: unit.x, y: unit.y }; unit.x = x; unit.y = y; unit.ap -= 1; const t = terrainAt(state, x, y);
- if (t === 'water' && !(unit.side === 'player' && has(state, 'water-free'))) unit.slow = max(unit.slow, 1);
+ if (t === 'water' && !(ph(state, unit, 'water-free'))) unit.slow = max(unit.slow, 1);
  events.push({ type: 'move', unitId: unit.id, path, from, x, y }); log(state, unitName(unit) + ' moves to ' + t + '.');
  checkEnd(state, events); return events;
 }
@@ -278,10 +280,10 @@ export function startTurn(state, side) {
  for (const u of state.units) {
   if (!u.alive || (side === 'player' ? u.side === 'enemy' : u.side !== 'enemy')) continue; u.ap = 2; u.shield = 0; u.rallied = false;
   if (u.dashTurn !== undefined && u.dashTurn < state.turn) {
-   u.move = typeOf(u).move + (u.side === 'player' && has(state, 'move+1') ? 1 : 0); delete u.dashTurn;
+   u.move = typeOf(u).move + (ph(state, u, 'move+1') ? 1 : 0); delete u.dashTurn;
   }
   if (terrainAt(state, u.x, u.y) === 'fire' &&
-    !(u.side === 'player' && has(state, 'fire-immune'))) {
+    !(ph(state, u, 'fire-immune'))) {
    log(state, unitName(u) + ' burns for 3.'); hurt(state, u, 3, events, 'fire');
   }
   if (u.slow > 0 && terrainAt(state, u.x, u.y) !== 'water') u.slow--;

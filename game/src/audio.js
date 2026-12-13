@@ -55,10 +55,12 @@ export const sfx = {
 };
 
 
-// Music: menu sparse arp+bass; battle adds pulse, fifth, pace.
-export const MUSIC = [146.83, 220, 261.63, 293.66, 349.23, 440, 349.23, 293.66];
+// Music: 16-step D-minor motif, call then answer; battle adds
+// pulse, fifth, pace.
+export const MUSIC = [146.83, 220, 261.63, 293.66, 349.23, 440, 349.23, 293.66,
+ 174.61, 261.63, 349.23, 440, 392, 349.23, 329.63, 293.66];
 export function musicStep(i, scene = 'menu') {
- const n = MUSIC[i % 8], notes = [n];
+ const n = MUSIC[i % 16], notes = [n];
  if (i % 8 === 0) notes.unshift(73.42);
  if (scene === 'battle') { if (i % 8 === 4) notes.unshift(110);
   if (i % 2 === 0) notes.push(n * 1.5); }

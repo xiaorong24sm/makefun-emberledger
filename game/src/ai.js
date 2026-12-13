@@ -6,7 +6,7 @@ const nearest = (unit, list) => [...list].sort((a, b) => dist(unit, a) - dist(un
 const rushTarget = (state, unit, rush) => rush
  ? (objectiveTiles(state, 'shrine')[0] || pickTarget(state, unit)) : pickTarget(state, unit);
 function pickTarget(state, unit) {
- const foes = state.units.filter((u) => u.alive && u.side !== 'enemy'); if (!foes.length) return null;
+ const foes = aliveUnits(state).filter((u) => u.side !== 'enemy'); if (!foes.length) return null;
  const ai = typeOf(unit).ai; const escort = foes.find((u) => u.side === 'escort'); if (ai === 'hunter') {
   if (escort && unit.typeId === 'hound') return escort;
   return [...foes].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp || dist(unit, a) - dist(unit, b))[0];
@@ -28,14 +28,13 @@ function tileScore(state, unit, tile, target) {
  return score;
 }
 function bestAttack(state, unit) {
- let best = null; for (const foe of state.units) {
-  if (!foe.alive || foe.side === 'enemy') continue; if (!canAttack(state, unit, foe)) continue; const p = attackPreview(state, unit, foe);
+ let best = null; for (const foe of aliveUnits(state)) {
+  if (foe.side === 'enemy' || !canAttack(state, unit, foe)) continue; const p = attackPreview(state, unit, foe);
   const value = p.dmg * p.hit / 100 + (p.lethal ? 30 : 0) + (foe.side === 'escort' ? 8 : 0); if (!best || value > best.value) best = { foe, value };
  }
  return best;
 }
-// ---- specials: planSpecial pure (forecast), trySpecial applies.
-// Heal outranks reshaping.
+// ---- specials: planSpecial pure, trySpecial applies. Heal first.
 const SPECIAL_KIND = { igniter: 'ignite', raiser: 'raise', support: 'flood' };
 function planSpecial(state, unit, assumeAp) { // forecast assumes fresh 2 AP (upkeep resets)
  if (unit.specialUsed || (assumeAp ?? unit.ap) < 1) return null; const ai = typeOf(unit).ai;
@@ -72,7 +71,7 @@ function trySpecial(state, unit) {
  return [{ type: 'reshape', reshapeId: plan.kind, x: plan.tx, y: plan.ty, cost: 0,
   banner: unitName(unit).toUpperCase() + ' REDRAWS THE FIELD' }];
 }
-// Best move tile (null = stay): enemyAct + forecast.
+// Best move tile (null = stay).
 function bestMoveTile(state, unit, target, rush) {
  let bestTile = null, bestScore = -Infinity;
  const stayScore = tileScore(state, unit, unit, target);
@@ -141,11 +140,11 @@ export function runEnemyPhase(state) {
 }
 
 
-// ---- intent forecast (pure): mirrors enemyAct. Special first
-// (1 AP: then attack in place OR move), else best tile + attack.
+// ---- intent forecast (pure): mirrors enemyAct in phase order;
+// forecast moves/specials/heals apply for later foes, then undo.
 // [{unitId, kind, tx, ty, targetId?, hit?, dmg?, special?}]
 export function forecastIntents(state) {
- const out = []; if (state.result) return out;
+ const out = [], undo = []; if (state.result) return out;
  const attackIntent = (base, unit, foe, extra = {}) => {
   const p = attackPreview(state, unit, foe);
   return { ...base, kind: 'attack', tx: foe.x, ty: foe.y, targetId: foe.id,
@@ -156,9 +155,14 @@ export function forecastIntents(state) {
   const special = planSpecial(state, unit, 2);
   // Probe with the special applied (wall blocks, tiles rescore),
   // then restore: forecast stays pure.
-  const savedTile = special && special.kind !== 'heal' ? state.grid[special.ty][special.tx] : null;
-  if (savedTile !== null)
-   state.grid[special.ty][special.tx] = { ignite: 'fire', flood: 'water', raise: 'wall' }[special.kind];
+  if (special && special.kind !== 'heal') {
+   const { tx, ty } = special, was = state.grid[ty][tx];
+   undo.push(() => { state.grid[ty][tx] = was; });
+   state.grid[ty][tx] = { ignite: 'fire', flood: 'water', raise: 'wall' }[special.kind];
+  } else if (special) { // heal lands for later foes
+   const hurt = byId(state, special.targetId), hp = hurt.hp;
+   undo.push(() => { hurt.hp = hp; }); hurt.hp = Math.min(hurt.maxHp, hp + special.amount);
+  }
   const base = { ...(special ? { special } : {}), unitId: unit.id };
   const atk = rush ? null : bestAttack(state, unit);
   let intent = null;
@@ -182,8 +186,11 @@ export function forecastIntents(state) {
     }
    }
   }
-  if (savedTile !== null) state.grid[special.ty][special.tx] = savedTile;
+  if (intent && intent.dx !== undefined) { // foe ends its turn there
+   const { x, y } = unit; undo.push(() => { unit.x = x; unit.y = y; });
+   unit.x = intent.dx; unit.y = intent.dy;
+  }
   if (intent) out.push(intent);
  }
- return out;
+ undo.reverse().forEach((f) => f()); return out;
 }
