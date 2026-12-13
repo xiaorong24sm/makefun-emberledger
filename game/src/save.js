@@ -3,9 +3,9 @@ import { CLASSES, FOES, RELICS, MEDALS, BATTLES, COLLECTION_TOTAL } from './data
 const { max, min, floor, round } = Math; const SAVE_KEY = 'emberledger-save-v1';
 export const STAT_KEYS = 'wins routs seizes defends escorts survives parWins stars flawless reshapes floods ignites raises momentumSpent kills counters heals leyTurns relics codex dailies endlessWave battles'.split(' '); export function defaultProfile() {
  return {
-  cleared: [],            // battle indexes won
-  stars: {},              // battleIndex -> best stars
-  unlockedClasses: 4,     // first N classes available
+  cleared: [], // battle indexes won
+  stars: {}, // battleIndex -> best stars
+  unlockedClasses: 4, // first N classes available
   squad: CLASSES.slice(0, 4).map((c) => c.id),
   relics: [], codex: [], medals: [],
   stats: Object.fromEntries(STAT_KEYS.map((k) => [k, 0])),

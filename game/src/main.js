@@ -1,4 +1,5 @@
 // EMBERLEDGER shell: input, screens, presentation.
+// Sections: presentation, lifecycle, input, frame.
 import { BATTLES, CLASSES, FOES, RELICS, MEDALS, typeById, typeOf } from './data.js';
 import { createBattle, doMove, doAttack, doAbility, doReshape, canAttack, unitAt,
  starsFor, dailyBattle, endlessBattle, reshapeCost, key, aliveUnits, surrender, stalemateHint } from './sim.js'; import { enemySteps } from './ai.js';
@@ -22,6 +23,7 @@ const shotMode = params.get('shot'); const reducedMotion = matchMedia('(prefers-
  dailyLabel: todayStr(), muted: false, reducedMotion, applied: false, undo: null, speed: 1,
 }; G.muted = G.profile.muted; setMuted(G.muted); G.speed = G.profile.speed === 2 ? 2 : 1; function save() { if (!shotMode) storeProfile(localStorage, G.profile); }
 function announce(msg) { if (statusEl) statusEl.textContent = msg; }
+const show = (screen) => { G.screen = screen; };
 function toast(text, ms = 2600) { G.toast = { text, until: nowMs() + ms }; }
 function banner(text, sub = '', ms = 1500) {
  G.banner = { text, sub, until: nowMs() + ms, dur: ms };
@@ -129,7 +131,7 @@ function startBattle(battleDef, battleIndex, mode, wave = 0) {
  const seed = mode === 'daily' ? Number(todayStr().replaceAll('-', ''))
   : (Date.now() % 1000000000) + battleIndex * 7919 + wave * 104729; G.battle = createBattle({ battle: battleDef, squadIds: G.profile.squad,
   relicIds: G.profile.relics, seed: shotMode ? 20261214 : seed, mode, wave }); G.battleIndex = battleIndex;
- G.screen = 'battle'; G.selectedId = G.battle.units.find((u) => u.side === 'player')?.id ?? null; G.mode = 'move';
+ show('battle'); G.selectedId = G.battle.units.find((u) => u.side === 'player')?.id ?? null; G.mode = 'move';
  G.applied = false; G.settlement = null; G.draft = null; G.queue = []; G.busy = false; G.undo = null;
  banner(battleDef.name.toUpperCase(), battleDef.brief, 2100); announce(battleDef.name + '. ' + battleDef.brief);
 }
@@ -139,7 +141,7 @@ function onBattleEnd(result) {
  G.settlement = { stars, ...applied }; G.draft = result === 'victory' && G.battle.mode !== 'endless'
   ? draftChoices(G.profile, Date.now() % 100000) : []; save(); if (result === 'victory') sfx.victory(); else sfx.defeat();
  if (applied.unlockedClass) setTimeout(() => sfx.unlock(), 500);
- setTimeout(() => { if (G.screen === 'battle' && G.battle?.result) { G.banner = null; G.screen = 'settlement'; } }, reducedMotion ? 60 : 900);
+ setTimeout(() => { if (G.screen === 'battle' && G.battle?.result) { G.banner = null; show('settlement'); } }, reducedMotion ? 60 : 900);
  announce(result === 'victory' ? 'Victory.' : 'Defeat.');
 }
 function endTurn() {
@@ -177,13 +179,13 @@ function tileAction(x, y) {
 }
 function handleAction(action) {
  G.buttons = []; // stale buttons never fire twice / across screens
- const p = G.profile; if (action === 'menu') { G.screen = 'title'; G.battle = null; G.busy = false; G.queue = []; }
- else if (action === 'help') { if (G.screen === 'help') G.screen = G.backTo || 'title';
-  else { G.backTo = G.screen; G.screen = 'help'; } }
- else if (action === 'back') { G.screen = G.backTo === 'help' ? 'title' : G.backTo; }
+ const p = G.profile; if (action === 'menu') { show('title'); G.battle = null; G.busy = false; G.queue = []; }
+ else if (action === 'help') { if (G.screen === 'help') show(G.backTo || 'title');
+  else { G.backTo = G.screen; show('help'); } }
+ else if (action === 'back') { show(G.backTo === 'help' ? 'title' : G.backTo); }
  else if (action === 'mute') { G.muted = !G.muted; p.muted = G.muted; setMuted(G.muted); save(); }
- else if (action === 'atlas') { G.screen = 'atlas'; }
- else if (action === 'collection') { G.backTo = G.screen; G.screen = 'collection'; }
+ else if (action === 'atlas') { show('atlas'); }
+ else if (action === 'collection') { G.backTo = G.screen; show('collection'); }
  else if (action.startsWith('tab:')) G.collectionTab = action.slice(4);
  else if (action.startsWith('battle:')) {
   const i = Number(action.slice(7));
@@ -203,10 +205,10 @@ function handleAction(action) {
   else if (action === 'retry' && G.battle.mode === 'daily')
    startBattle(dailyBattle(todayStr()), -1, 'daily');
   else startBattle(endlessBattle(wave), -1, 'endless', wave);
- } else if (action === 'toDraft') G.screen = 'draft';
+ } else if (action === 'toDraft') show('draft');
  else if (action.startsWith('draft:')) {
   const id = action.slice(6); if (!p.relics.includes(id)) p.relics.push(id); p.stats.relics = p.relics.length; G.draft = [];
-  sfx.draft(); toast('Relic claimed: ' + RELICS.find((r) => r.id === id).name, 3200); save(); G.screen = 'atlas';
+  sfx.draft(); toast('Relic claimed: ' + RELICS.find((r) => r.id === id).name, 3200); save(); show('atlas');
  } else if (G.screen !== 'battle' && /^(reshape:|mode:|wait|undo|surrender|endTurn)/.test(action)) return;
  else if (action.startsWith('reshape:')) {
   G.mode = G.mode === action ? 'move' : action; sfx.select();
@@ -308,8 +310,8 @@ function stageShot(shot) {
    momentumSpent: 132, parWins: 6, flawless: 4, counters: 12, heals: 9, leyTurns: 14,
    routs: 3, seizes: 2, defends: 1, escorts: 1, survives: 1, dailies: 2, endlessWave: 4 },
   endlessBest: 4,
- }); G.profile = p; if (shot === 'atlas') { G.screen = 'atlas'; G.atlasFocus = 8; return; }
- if (shot === 'collection') { G.screen = 'collection'; G.collectionTab = 'codex'; return; }
+ }); G.profile = p; if (shot === 'atlas') { show('atlas'); G.atlasFocus = 8; return; }
+ if (shot === 'collection') { show('collection'); G.collectionTab = 'codex'; return; }
  startBattle(BATTLES[8], 8, 'campaign'); const state = G.battle; state.turn = 5; state.momentum = 7;
  const spots = [[2,6],[2,2],[3,4],[1,5],[6,4],[2,3]]; state.units.filter((u) => u.side === 'player').forEach((u, i) => {
   u.x = spots[i][0]; u.y = spots[i][1]; u.hp = max(6, u.maxHp - [4, 3, 2, 0, 5, 1][i]); G.facing.set(u.id, 1);
@@ -333,7 +335,7 @@ function stageShot(shot) {
   floatAt(brute.x, brute.y, '-7', '#ffb3a3', 24); G.floats[G.floats.length - 1].born += 2850; G.floats[G.floats.length - 1].y += 58; G.floats[G.floats.length - 1].x += 42;
  } else if (shot === 'settlement') {
   state.result = 'victory'; state.turn = 6; G.applied = true; G.settlement = { stars: 3, newCodex: ['shaman'], newMedals: [MEDALS[17]],
-   unlockedClass: null }; G.draft = draftChoices(p, 4242); G.banner = null; G.screen = 'settlement';
+   unlockedClass: null }; G.draft = draftChoices(p, 4242); G.banner = null; show('settlement');
  }
 }
 if (shotMode) stageShot(shotMode);
@@ -362,5 +364,3 @@ function frame(now) { setMusicScene(G.screen === 'battle' ? 'battle' : 'menu');
  G.tileFx = G.tileFx.filter((p) => now - p.born < 640); if (now >= G.shakeUntil) G.shakeMag = 0; render(G, ctx, now); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-
-
