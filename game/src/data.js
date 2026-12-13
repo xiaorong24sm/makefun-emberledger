@@ -1,14 +1,12 @@
 // EMBERLEDGER data tables — terrain, reshapes, 24 unit types, 12 battles,
-// 24 relics, 36 medals. Tuple rows keep the tables compact; each table's
-// column legend sits directly above it. Numbers here are the spec strip.
 export const GRID_W = 10, GRID_H = 8;
 // Terrain rows: 'id|name|moveCost|def|cover%|glyph'.
 export const TERRAIN = Object.fromEntries([
- 'plain|Plain|1|0|0|', 'forest|Forest|2|1|20|tree',
- 'high|High Ground|2|1|0|peak', 'water|Water|2|0|0|wave',
- 'fire|Burning|2|0|0|flame', 'wall|Wall|99|0|0|block',
- 'ley|Ley Tile|1|0|0|rune', 'gate|Gate|1|1|0|gate',
- 'shrine|Shrine|1|1|0|shrine', 'exit|Exit|1|0|0|exit',
+ 'plain|Plain|1|0|0|','forest|Forest|2|1|20|tree',
+ 'high|High Ground|2|1|0|peak','water|Water|2|0|0|wave',
+ 'fire|Burning|2|0|0|flame','wall|Wall|99|0|0|block',
+ 'ley|Ley Tile|1|0|0|rune','gate|Gate|1|1|0|gate',
+ 'shrine|Shrine|1|1|0|shrine','exit|Exit|1|0|0|exit',
 ].map((row) => { const [id, name, cost, def, cover, glyph] = row.split('|');
  return [id, { name, cost: +cost, def: +def, cover: +cover, glyph }]; }));
 export const CHAR_TERRAIN = { '.': 'plain', f: 'forest', '^': 'high', '~': 'water', '*': 'fire',
@@ -42,79 +40,50 @@ export const CLASSES = [
  power: ab[3], range: ab[4], desc: ab[5] } })));
 // Enemy types: same columns, ai behaviour name in the extra slot.
 export const FOES = [
- ['raider','Raider',18,7,2,5,1,1,'#a33b3b','axe','aggressive','Rushes the nearest name; shrine first.'],
- ['brute','Brute',34,10,3,3,1,1,'#7a4a2b','maul','aggressive','Slow, enormous, unignorable.'],
- ['slinger','Slinger',14,7,1,5,2,3,'#8a8f5a','sling','kite','Keeps distance; flood his footing to slow him.'],
- ['cultist','Ember Cultist',15,8,1,4,1,2,'#c22e4a','flame','igniter','Sets ground alight under your formation.'],
- ['hound','Ash Hound',13,7,0,7,1,1,'#5a5a66','fang','hunter','Runs for your most wounded ally.'],
- ['golem','Ledger Golem',34,9,5,2,1,1,'#6b7a8f','tower','guard','Guards its post; barely moves.'],
- ['wraith','Ink Wraith',16,9,1,6,1,1,'#3a3f66','ghost','hunter','Ignores forest cover.'],
- ['sapper','Sapper',17,6,2,4,1,1,'#96702e','pick','raiser','Raises walls to split your squad.'],
- ['crossbowman','Crossbowman',16,9,2,4,2,4,'#546e4a','bow','kite','Deadly on high ground, at long range.'],
- ['shaman','Tide Shaman',17,7,2,4,1,2,'#2e7a8a','drop','support','Mends allies; floods your charge lanes.'],
- ['revenant','Revenant',24,10,3,5,1,1,'#8f2e5a','rapier','duelist','Duels your strongest ally.'],
- ['warlord','Ash Warlord',44,11,4,4,1,1,'#1f1f26','crown','boss','Burned the first ledger; crowned in ash.'],
+ ['raider','Raider',18,7,2,5,1,1,'#a33b3b','axe','aggressive','Shrine-first rusher. Counter: wall or flood his lane.'],
+ ['brute','Brute',34,10,3,3,1,1,'#7a4a2b','maul','aggressive','Slow, enormous. Counter: flood him, focus fire, kite.'],
+ ['slinger','Slinger',14,7,1,5,2,3,'#8a8f5a','sling','kite','Kites at range. Counter: flood his footing, close fast.'],
+ ['cultist','Ember Cultist',15,8,1,4,1,2,'#c22e4a','flame','igniter','Ignites your formation. Counter: spread out, douse fire.'],
+ ['hound','Ash Hound',13,7,0,7,1,1,'#5a5a66','fang','hunter','Hunts the wounded. Counter: screen low-HP allies.'],
+ ['golem','Ledger Golem',34,9,5,2,1,1,'#6b7a8f','tower','guard','Guards its post. Counter: bypass it or burn it down.'],
+ ['wraith','Ink Wraith',16,9,1,6,1,1,'#3a3f66','ghost','hunter','Ignores forest cover. Counter: walls, not trees.'],
+ ['sapper','Sapper',17,6,2,4,1,1,'#96702e','pick','raiser','Raises splitting walls. Counter: rush him early.'],
+ ['crossbowman','Crossbowman',16,9,2,4,2,4,'#546e4a','bow','kite','Long range on heights. Counter: break line of sight.'],
+ ['shaman','Tide Shaman',17,7,2,4,1,2,'#2e7a8a','drop','support','Mends and floods lanes. Counter: focus him first.'],
+ ['revenant','Revenant',24,10,3,5,1,1,'#8f2e5a','rapier','duelist','Duels your strongest. Counter: bait him, gang up.'],
+ ['warlord','Ash Warlord',44,11,4,4,1,1,'#1f1f26','crown','boss','Crowned in ash. Counter: flood his lane, spend it all.'],
 ].map(unitRow((ai) => ({ ai })));
 export const ALL_TYPES = [...CLASSES, ...FOES];
 export const typeById = (id) => ALL_TYPES.find((t) => t.id === id);
 export const typeOf = (unit) => typeById(unit.typeId);
 
-// Campaign: 12 battles, five objective kinds, par + unlock chain.
-// map:'row/row/...', spawns:'x,y ...', foes:'id@x,y ...' decode below.
+// Campaign rows: [name, objective, par, unlock, brief, map, spawns, foes,
+// extra] — map 'row/row/...', spawns 'x,y ...', foes 'id@x,y ...',
+// extra 'turnsN startN escortx,y' (any subset) decode below.
 export const BATTLES = [
- { name:'Ashes on the Ledger', objective:'rout', par:5, startMomentum:6, unlock:4,
-  brief:'Rout the raiders. Spend Momentum, redraw the field.',
-  map:'........../.ff....ff./.ff..L..../.~~....~~./.~~..^^.../....^^^^../.f......f./..........',
-  spawns:'1,7 2,7 3,7 4,7 5,7 6,7', foes:'raider@8,1 raider@7,2 slinger@9,0 hound@8,3' },
- { name:'The Flooded Ford', objective:'seize', par:6, startMomentum:6, unlock:5,
-  brief:'Seize the gate across the river; water slows everyone.',
-  map:'....~~..G./.ff.~~.ff./....~~..../..L.~~.^^./....~~.^^./.ff.~~..../....~~..f./....~~....',
-  spawns:'0,3 0,4 1,3 1,4 0,2 1,5', foes:'raider@7,3 slinger@8,1 cultist@8,5 hound@9,4' },
- { name:'Shrine of Embers', objective:'defend', par:5, turns:5, startMomentum:6, unlock:6,
-  brief:'Defend the shrine 5 turns. Stand ON its tiles to block raiders, or raise walls. A foe must hold it through two of your turns.',
-  map:'.f......f./f.ff..ff.f/....##..../.f..SS..f./....SS..../..L....L../.ff....ff./..........',
-  spawns:'3,5 6,5 4,6 5,6 2,4 7,4', foes:'raider@0,0 raider@9,0 hound@0,7 slinger@5,0' },
- { name:'Escort the Auditor', objective:'escort', par:7, unlock:7,
-  brief:'Escort the Auditor to the exit; keep her alive.',
-  map:'........../.####.ff../......ff../.ff..L..../....####../..~~....../.ff.~~.ffX/..........',
-  spawns:'0,2 1,2 0,4 1,4 0,5 1,5', escort:[0,3],
-  foes:'raider@5,1 slinger@8,2 hound@6,6 cultist@4,5 raider@8,5 hound@5,3' },
- { name:'High Ground Audit', objective:'rout', par:6, unlock:8,
-  brief:'Crossbowmen hold the heights. Flood, ignite, climb.',
-  map:'..^^..^^../.^^^^^^^../..^^..^^../.ff....ff./....LL..../.~~....~~./........../..f....f..',
-  spawns:'2,7 4,7 5,7 7,7 3,6 6,6', foes:'crossbowman@3,1 crossbowman@6,1 brute@4,2 slinger@1,1 shaman@5,0' },
- { name:'The Burning Stacks', objective:'survive', par:7, turns:7, unlock:9,
-  brief:'Survive 7 turns in the burning stacks.',
-  map:'.f.*..*.f./....##..../.*..LL..*./.f......f./....##..../.*..ff..*./........../.f......f.',
-  spawns:'4,6 5,6 3,6 6,6 4,7 5,7', foes:'cultist@1,1 cultist@8,1 brute@0,3 brute@9,3 hound@5,0 wraith@2,0 hound@9,6' },
- { name:'Golem Vault', objective:'seize', par:7, unlock:10,
-  brief:'Seize the vault gate past the golems.',
-  map:'....##..G./.ff.##.ff./....##..../..L....L../.~~.##.~~./....##..../.f......f./..........',
-  spawns:'0,7 1,7 2,7 3,7 0,6 1,6', foes:'golem@6,3 golem@7,5 sapper@8,2 slinger@9,4 raider@6,6 shaman@8,6' },
- { name:'Wraith Margin', objective:'rout', par:6, unlock:11,
-  brief:'Ink wraiths hunt the wounded; shelter them behind walls.',
-  map:'.ff....ff./........../..~~..~~../.f..LL..f./..~~..~~../........../.ff....ff./....^^....',
-  spawns:'3,7 4,7 5,7 6,7 4,6 5,6', foes:'wraith@1,1 wraith@8,1 wraith@5,0 revenant@5,2 hound@0,4 revenant@9,4' },
- { name:'Floodgate Ledger', objective:'seize', par:7, unlock:-1,
-  brief:'Seize the floodgate; conduct the shaman\'s flood back.',
-  map:'....~~..G./.ff.~~..../....~~.^^./..L.~~.^^./....~~..../.ff.~~.ff./....~~..../....~~..L.',
-  spawns:'0,3 0,4 1,3 1,4 0,2 1,5', foes:'shaman@7,2 crossbowman@8,1 brute@7,4 cultist@6,6 slinger@9,5 raider@7,7 hound@6,1' },
- { name:'Sapper Lines', objective:'defend', par:7, turns:7, unlock:-1, startMomentum:6,
-  brief:'Defend the shrine 7 turns. Stand ON shrine tiles to block raiders; flood sapper walls.',
-  map:'........../..f....f../....##..../.f..SS..f./....SS..../..L....L../..f....f../..........',
-  spawns:'3,5 6,5 4,6 5,6 2,4 7,4', foes:'sapper@0,1 sapper@9,1 raider@0,6 raider@9,6 hound@5,0 cultist@5,7 brute@0,2' },
- { name:'The Revenant Court', objective:'rout', par:7, unlock:-1,
-  brief:'Revenants duel your strongest.',
-  map:'..^....^../.ff.##.ff./....LL..../.~~....~~./....##..../.f......f./..^....^../..........',
-  spawns:'2,7 4,7 5,7 7,7 3,6 6,6', foes:'revenant@2,1 revenant@7,1 wraith@5,0 golem@5,3 shaman@1,3 crossbowman@8,3' },
- { name:'Close the Ledger', objective:'rout', par:8, unlock:-1, startMomentum:6,
-  brief:'The Ash Warlord. Red arrows forecast foe attacks: flood his lane, spend every point.',
-  map:'....LL..../.ff.##.ff./..^....^../.~~.GG.~~./....##..../.f..LL..f./..^....^../..........',
-  spawns:'2,7 4,7 5,7 7,7 3,6 6,6', foes:'warlord@6,1 revenant@3,1 revenant@7,1 cultist@1,3 shaman@8,3 golem@6,3 hound@0,5 hound@9,5 slinger@5,0' },
-].map((b) => ({ ...b, map: b.map.split('/'), // decode compact strings to rows
- spawns: b.spawns.split(' ').map((t) => t.split(',').map(Number)),
- foes: b.foes.split(' ').map((t) => { const [id, xy] = t.split('@');
-  const [x, y] = xy.split(',').map(Number); return [id, x, y]; }) }));
+ ['Ashes on the Ledger','rout',5,4,'Rout the raiders. Spend Momentum, redraw the field.','........../.ff....ff./.ff..L..../.~~....~~./.~~..^^.../....^^^^../.f......f./..........','1,7 2,7 3,7 4,7 5,7 6,7','raider@8,1 raider@7,2 slinger@9,0 hound@8,3','start6'],
+ ['The Flooded Ford','seize',6,5,'Seize the gate across the river; water slows everyone.','....~~..G./.ff.~~.ff./....~~..../..L.~~.^^./....~~.^^./.ff.~~..../....~~..f./....~~....','0,3 0,4 1,3 1,4 0,2 1,5','raider@7,3 slinger@8,1 cultist@8,5 hound@9,4','start6'],
+ ['Shrine of Embers','defend',5,6,'Defend the shrine 5 turns. Stand ON its tiles to block raiders, or raise walls. A foe must hold it through two of your turns.','.f......f./f.ff..ff.f/....##..../.f..SS..f./....SS..../..L....L../.ff....ff./..........','3,5 6,5 4,6 5,6 2,4 7,4','raider@0,0 raider@9,0 hound@0,7 slinger@5,0','turns5 start6'],
+ ['Escort the Auditor','escort',7,7,'Escort the Auditor to the exit; keep her alive.','........../.####.ff../......ff../.ff..L..../....####../..~~....../.ff.~~.ffX/..........','0,2 1,2 0,4 1,4 0,5 1,5','raider@5,1 slinger@8,2 hound@6,6 cultist@4,5 raider@8,5 hound@5,3','escort0,3'],
+ ['High Ground Audit','rout',6,8,'Crossbowmen hold the heights. Flood, ignite, climb.','..^^..^^../.^^^^^^^../..^^..^^../.ff....ff./....LL..../.~~....~~./........../..f....f..','2,7 4,7 5,7 7,7 3,6 6,6','crossbowman@3,1 crossbowman@6,1 brute@4,2 slinger@1,1 shaman@5,0',''],
+ ['The Burning Stacks','survive',7,9,'Survive 7 turns in the burning stacks.','.f.*..*.f./....##..../.*..LL..*./.f......f./....##..../.*..ff..*./........../.f......f.','4,6 5,6 3,6 6,6 4,7 5,7','cultist@1,1 cultist@8,1 brute@0,3 brute@9,3 hound@5,0 wraith@2,0 hound@9,6','turns7'],
+ ['Golem Vault','seize',7,10,'Seize the vault gate past the golems.','....##..G./.ff.##.ff./....##..../..L....L../.~~.##.~~./....##..../.f......f./..........','0,7 1,7 2,7 3,7 0,6 1,6','golem@6,3 golem@7,5 sapper@8,2 slinger@9,4 raider@6,6 shaman@8,6',''],
+ ['Wraith Margin','rout',6,11,'Ink wraiths hunt the wounded; shelter them behind walls.','.ff....ff./........../..~~..~~../.f..LL..f./..~~..~~../........../.ff....ff./....^^....','3,7 4,7 5,7 6,7 4,6 5,6','wraith@1,1 wraith@8,1 wraith@5,0 revenant@5,2 hound@0,4 revenant@9,4',''],
+ ['Floodgate Ledger','seize',7,-1,'Seize the floodgate; conduct the shaman\'s flood back.','....~~..G./.ff.~~..../....~~.^^./..L.~~.^^./....~~..../.ff.~~.ff./....~~..../....~~..L.','0,3 0,4 1,3 1,4 0,2 1,5','shaman@7,2 crossbowman@8,1 brute@7,4 cultist@6,6 slinger@9,5 raider@7,7 hound@6,1',''],
+ ['Sapper Lines','defend',7,-1,'Defend the shrine 7 turns. Stand ON shrine tiles to block raiders; flood sapper walls.','........../..f....f../....##..../.f..SS..f./....SS..../..L....L../..f....f../..........','3,5 6,5 4,6 5,6 2,4 7,4','sapper@0,1 sapper@9,1 raider@0,6 raider@9,6 hound@5,0 cultist@5,7 brute@0,2','turns7 start6'],
+ ['The Revenant Court','rout',7,-1,'Revenants duel your strongest.','..^....^../.ff.##.ff./....LL..../.~~....~~./....##..../.f......f./..^....^../..........','2,7 4,7 5,7 7,7 3,6 6,6','revenant@2,1 revenant@7,1 wraith@5,0 golem@5,3 shaman@1,3 crossbowman@8,3',''],
+ ['Close the Ledger','rout',8,-1,'The Ash Warlord. Red arrows forecast foe attacks: flood his lane, spend every point.','....LL..../.ff.##.ff./..^....^../.~~.GG.~~./....##..../.f..LL..f./..^....^../..........','2,7 4,7 5,7 7,7 3,6 6,6','warlord@6,1 revenant@3,1 revenant@7,1 cultist@1,3 shaman@8,3 golem@6,3 hound@0,5 hound@9,5 slinger@5,0','start6'],
+].map(([name, objective, par, unlock, brief, map, spawns, foes, extra]) => {
+ const b = { name, objective, par, unlock, brief, map: map.split('/'),
+  spawns: spawns.split(' ').map((t) => t.split(',').map(Number)),
+  foes: foes.split(' ').map((t) => { const [id, xy] = t.split('@');
+   const [x, y] = xy.split(',').map(Number); return [id, x, y]; }) };
+ for (const t of extra.split(' ').filter(Boolean)) {
+  if (t.startsWith('turns')) b.turns = +t.slice(5);
+  else if (t.startsWith('start')) b.startMomentum = +t.slice(5);
+  else b.escort = t.slice(6).split(',').map(Number);
+ } return b;
+});
 // Relics: 'id|name|hook|desc' rows — hooks interpreted in sim.js/save.js.
 export const RELICS = [
  'ember-seal|Ember Seal|cap+2|Momentum cap +2.',
@@ -145,18 +114,18 @@ export const RELICS = [
  return { id, name, hook, desc }; });
 // Medals: 'name|stat|goal' rows — progress bars in the collection.
 export const MEDALS = [
- 'First Entry|wins|1', 'Ledger Open|wins|3', 'Half Balanced|wins|6',
- 'Ledger Closed|wins|12', 'Rout Master|routs|4', 'Gate Keeper|seizes|3',
- 'Shrine Warden|defends|2', 'Safe Passage|escorts|1', 'Endurance|survives|1',
- 'Under Par|parWins|3', 'Par Perfect|parWins|8', 'Three Stars|stars|12',
- 'Star Ledger|stars|24', 'Flawless Page|flawless|3', 'No Names Lost|flawless|8',
- 'Redrawn|reshapes|10', 'Cartographer|reshapes|40', 'Master of Maps|reshapes|100',
- 'Flood Warden|floods|10', 'Arsonist Clerk|ignites|10', 'Wall Builder|raises|10',
- 'Momentum Spent|momentumSpent|50', 'Big Spender|momentumSpent|150', 'First Blood|kills|10',
- 'Crossed Out|kills|50', 'Final Audit|kills|120', 'Counter Signed|counters|10',
- 'Field Medic|heals|10', 'Ley Walker|leyTurns|10', 'Relic Hunter|relics|6',
- 'Relic Vault|relics|16', 'Codex Scribe|codex|12', 'Full Codex|codex|24',
- 'Daily Auditor|dailies|1', 'Daily Habit|dailies|5', 'Endless Margin|endlessWave|5',
+ 'First Entry|wins|1','Ledger Open|wins|3','Half Balanced|wins|6',
+ 'Ledger Closed|wins|12','Rout Master|routs|4','Gate Keeper|seizes|3',
+ 'Shrine Warden|defends|2','Safe Passage|escorts|1','Endurance|survives|1',
+ 'Under Par|parWins|3','Par Perfect|parWins|8','Three Stars|stars|12',
+ 'Star Ledger|stars|24','Flawless Page|flawless|3','No Names Lost|flawless|8',
+ 'Redrawn|reshapes|10','Cartographer|reshapes|40','Master of Maps|reshapes|100',
+ 'Flood Warden|floods|10','Arsonist Clerk|ignites|10','Wall Builder|raises|10',
+ 'Momentum Spent|momentumSpent|50','Big Spender|momentumSpent|150','First Blood|kills|10',
+ 'Crossed Out|kills|50','Final Audit|kills|120','Counter Signed|counters|10',
+ 'Field Medic|heals|10','Ley Walker|leyTurns|10','Relic Hunter|relics|6',
+ 'Relic Vault|relics|16','Codex Scribe|codex|12','Full Codex|codex|24',
+ 'Daily Auditor|dailies|1','Daily Habit|dailies|5','Endless Margin|endlessWave|5',
 ].map((row, i) => { const [name, stat, goal] = row.split('|');
  return { id: 'medal-' + i, name, stat, goal: +goal }; });
 export const COLLECTION_TOTAL = 24 + 24 + 36; // codex + relics + medals = 84

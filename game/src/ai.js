@@ -1,6 +1,4 @@
 // EMBERLEDGER enemy AI — twelve behaviours (kite, hunter, guard, support,
-// igniter, raiser, duelist, boss...) sharing tile scoring and attack
-// choice, plus escort pathing and the animated enemy-phase step list.
 import { typeById, typeOf } from './data.js'; import { dist, terrainAt, unitAt, moveRange, canAttack, attackPreview, doMove, doAttack,
  startTurn, checkEnd, objectiveTiles, log, key, aliveUnits, unitName, byId,
  dijkstra, DIRS, inBounds } from './sim.js'; function pickTarget(state, unit) {
@@ -111,7 +109,7 @@ export function exitDistanceField(state) {
 }
 // ---- escort pathing and the enemy phase ----
 export function moveEscort(state) {
- const esc = state.units.find((u) => u.id === state.escortId); if (!esc || !esc.alive || state.result) return [];
+ const esc = byId(state, state.escortId); if (!esc || !esc.alive || state.result) return [];
  const field = exitDistanceField(state); if (!field.size) return []; const curD = field.get(key(esc.x, esc.y));
  if (curD === undefined || curD === 0) return []; const ghost = { ...esc, move: 4, slow: 0 };
  const range = moveRange(state, ghost); let best = null, bestScore = Infinity; for (const tile of range.values()) {

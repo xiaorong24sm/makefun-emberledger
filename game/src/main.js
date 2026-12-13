@@ -1,6 +1,4 @@
 // EMBERLEDGER shell — input, screen flow and presentation: turns sim
-// event lists into animation, floats, banners and sound; owns keyboard
-// and mouse, battle lifecycle, and the screenshot staging used for shots.
 import { BATTLES, CLASSES, FOES, RELICS, MEDALS, typeById, typeOf } from './data.js';
 import { createBattle, doMove, doAttack, doAbility, doReshape, canAttack, unitAt,
  starsFor, dailyBattle, endlessBattle, reshapeCost, key, aliveUnits, surrender, stalemateHint } from './sim.js'; import { enemySteps } from './ai.js';

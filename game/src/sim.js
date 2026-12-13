@@ -1,7 +1,4 @@
 // EMBERLEDGER simulation core — pure battle rules, no rendering or input:
-// setup, movement/LOS, attack previews, Momentum reshapes and abilities,
-// turn flow, objectives, Daily/Endless generators. Returns event lists
-// that main.js presents; ai.js drives foes through the same verbs.
 import { GRID_W, GRID_H, TERRAIN, CHAR_TERRAIN, RESHAPES, MOMENTUM_CAP, MOMENTUM_START,
  CLASSES, BATTLES, RELICS, typeById, typeOf } from './data.js';
 const { abs, min, max, floor, ceil, sign, round } = Math; export const key = (x, y) => x + ',' + y;

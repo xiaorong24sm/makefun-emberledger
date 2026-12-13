@@ -1,6 +1,4 @@
 // EMBERLEDGER profile — fuzz-safe load/store, collection accounting
-// (24 codex + 24 relics + 36 medals = 84), medal awards, battle-result
-// bookkeeping and the post-victory relic draft (choose 1 of 3).
 import { CLASSES, FOES, RELICS, MEDALS, BATTLES, COLLECTION_TOTAL } from './data.js';
 const { max, min, floor, round } = Math; const SAVE_KEY = 'emberledger-save-v1';
 export const STAT_KEYS = 'wins routs seizes defends escorts survives parWins stars flawless reshapes floods ignites raises momentumSpent kills counters heals leyTurns relics codex dailies endlessWave battles'.split(' '); export function defaultProfile() {
@@ -41,26 +39,18 @@ const cleanList = (v, valid) => Array.isArray(v)
 }
 // ---- load/store and collection accounting ----
 export function loadProfile(storage) {
- try {
-  const raw = storage.getItem(SAVE_KEY); return sanitizeProfile(raw ? JSON.parse(raw) : null);
- } catch { return defaultProfile(); }
+ try { const raw = storage.getItem(SAVE_KEY); return sanitizeProfile(raw ? JSON.parse(raw) : null); }
+ catch { return defaultProfile(); }
 }
 export function storeProfile(storage, profile) {
  try { storage.setItem(SAVE_KEY, JSON.stringify(profile)); } catch { /* private mode */ }
 }
-export function collectionCount(p) {
- return p.codex.length + p.relics.length + p.medals.length;
-}
-export function collectionPct(p) {
- return round(collectionCount(p) / COLLECTION_TOTAL * 100);
-}
+export const collectionCount = (p) => p.codex.length + p.relics.length + p.medals.length;
+export const collectionPct = (p) => round(collectionCount(p) / COLLECTION_TOTAL * 100);
 export const collectionLine = (p) => collectionCount(p) + '/84 (' + collectionPct(p) + '%)';
 export function awardMedals(p) {
- const fresh = []; for (const m of MEDALS) {
-  if (!p.medals.includes(m.id) && (p.stats[m.stat] || 0) >= m.goal) {
-   p.medals.push(m.id); fresh.push(m);
-  }
- }
+ const fresh = []; for (const m of MEDALS)
+  if (!p.medals.includes(m.id) && (p.stats[m.stat] || 0) >= m.goal) { p.medals.push(m.id); fresh.push(m); }
  return fresh;
 }
 // ---- results, medals, relic draft ----
