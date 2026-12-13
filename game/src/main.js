@@ -3,7 +3,7 @@
 // and mouse, battle lifecycle, and the screenshot staging used for shots.
 import { BATTLES, CLASSES, FOES, RELICS, MEDALS, typeById } from './data.js';
 import { createBattle, doMove, doAttack, doAbility, doReshape, canAttack, unitAt,
- starsFor, dailyBattle, endlessBattle, reshapeCost, key, aliveUnits } from './sim.js'; import { enemySteps } from './ai.js';
+ starsFor, dailyBattle, endlessBattle, reshapeCost, key, aliveUnits, surrender, stalemateHint } from './sim.js'; import { enemySteps } from './ai.js';
 import { loadProfile, storeProfile, applyBattleResult, draftChoices, sanitizeProfile } from './save.js';
 import { render, BOARD, W, H, objectiveLine } from './render.js'; import { sfx, setMuted, unlockAudio } from './audio.js';
 const canvas = document.getElementById('game'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
@@ -20,8 +20,8 @@ const shotMode = params.get('shot'); const reducedMotion = matchMedia('(prefers-
  tileFx: [], stagedChip: null, shakeUntil: 0, shakeMag: 0,
  busy: false, queue: [], nextStepAt: 0, draft: null, settlement: null,
  collectionTab: 'codex', atlasFocus: null, backTo: 'title',
- dailyLabel: todayStr(), muted: false, reducedMotion, applied: false,
-}; G.muted = G.profile.muted; setMuted(G.muted); function save() { if (!shotMode) storeProfile(localStorage, G.profile); }
+ dailyLabel: todayStr(), muted: false, reducedMotion, applied: false, undo: null, speed: 1,
+}; G.muted = G.profile.muted; setMuted(G.muted); G.speed = G.profile.speed === 2 ? 2 : 1; function save() { if (!shotMode) storeProfile(localStorage, G.profile); }
 function announce(msg) { if (statusEl) statusEl.textContent = msg; }
 function toast(text, ms = 2600) { G.toast = { text, until: nowMs() + ms }; }
 function banner(text, sub = '', ms = 1500) {
@@ -54,7 +54,7 @@ function present(events) {
    sfx.move(); const unit = G.battle.units.find((u) => u.id === ev.unitId); if (unit && ev.path && ev.path.length && !reducedMotion) {
     const pts = [tilePx(ev.from.x, ev.from.y), ...ev.path.map((pt) => tilePx(pt.x, pt.y))]; G.animOffsets.set(unit.id, { x: 0, y: 0, path: pts,
      dest: tilePx(unit.x, unit.y), born: nowMs(),
-     dur: Math.max(220, pts.length * 150) }); faceToward(unit, ev.path[ev.path.length - 1].x);
+     dur: Math.max(140, pts.length * 150 / G.speed) }); faceToward(unit, ev.path[ev.path.length - 1].x);
    }
   } else if (ev.type === 'hit' || ev.type === 'counter' || ev.type === 'miss') {
    const att = G.battle.units.find((u) => u.id === ev.attId); const def = G.battle.units.find((u) => u.id === ev.defId);
@@ -121,6 +121,7 @@ function present(events) {
   } else if (ev.type === 'momentum') { sfx.momentum(); toast('+' + ev.amount + ' Momentum (' + ev.why + ')', 1600); }
   else if (ev.type === 'shrine-warning') banner('SHRINE THREATENED',
    ev.count >= 2 ? 'Drive them off NOW or the shrine falls!' : 'Drive the foe off within two turns!', 1800);
+  else if (ev.type === 'stalemate') banner('STALEMATE', stalemateHint(G.battle), 2600);
   else if (ev.type === 'end') { if (ev.result === 'defeat') shake(7); onBattleEnd(ev.result); }
  }
 }
@@ -130,7 +131,7 @@ function startBattle(battleDef, battleIndex, mode, wave = 0) {
   : (Date.now() % 1000000000) + battleIndex * 7919 + wave * 104729; G.battle = createBattle({ battle: battleDef, squadIds: G.profile.squad,
   relicIds: G.profile.relics, seed: shotMode ? 20261214 : seed, mode, wave }); G.battleIndex = battleIndex;
  G.screen = 'battle'; G.selectedId = G.battle.units.find((u) => u.side === 'player')?.id ?? null; G.mode = 'move';
- G.applied = false; G.settlement = null; G.draft = null; G.queue = []; G.busy = false;
+ G.applied = false; G.settlement = null; G.draft = null; G.queue = []; G.busy = false; G.undo = null;
  banner(battleDef.name.toUpperCase(), battleDef.brief, 2100); announce(battleDef.name + '. ' + battleDef.brief);
 }
 function onBattleEnd(result) {
@@ -144,7 +145,7 @@ function onBattleEnd(result) {
 }
 function endTurn() {
  if (!G.battle || G.busy || G.battle.phase !== 'player' || G.battle.result) return; sfx.endTurn(); G.battle.phase = 'enemy';
- G.mode = 'move'; G.queue = enemySteps(G.battle); G.busy = true; G.nextStepAt = nowMs() + (reducedMotion ? 30 : 350);
+ G.mode = 'move'; G.queue = enemySteps(G.battle); G.busy = true; G.nextStepAt = nowMs() + (reducedMotion ? 30 : 350 / G.speed); G.undo = null;
  banner('ENEMY PHASE', '', 800);
 }
 function selected() {
@@ -154,22 +155,24 @@ function selected() {
 function tileAction(x, y) {
  const state = G.battle; if (!state || G.busy || state.phase !== 'player' || state.result) return;
  const clicked = unitAt(state, x, y); if (G.mode.startsWith('reshape:')) {
-  const rid = G.mode.split(':')[1]; const events = doReshape(state, rid, x, y); if (events.length) {
+  const rid = G.mode.split(':')[1]; const events = doReshape(state, rid, x, y); if (events.length) { G.undo = null;
    present(events); if (state.momentum < reshapeCost(state, rid) || state.reshapesThisTurn >= 2) G.mode = 'move';
   } else toast('Cannot reshape there, or not enough Momentum.'); return;
  }
  const sel = selected(); if (sel && sel.side === 'player' && G.mode === 'ability') {
-  const events = doAbility(state, sel, x, y); if (events.length) { present(events); G.mode = sel.ap >= 1 ? 'move' : 'move'; return; }
+  const events = doAbility(state, sel, x, y); if (events.length) { G.undo = null; present(events); G.mode = sel.ap >= 1 ? 'move' : 'move'; return; }
  }
  if (sel && sel.side === 'player' && G.mode === 'attack' && clicked && clicked.side === 'enemy') {
-  if (canAttack(state, sel, clicked)) { present(doAttack(state, sel, clicked)); G.mode = 'move'; return; }
+  if (canAttack(state, sel, clicked)) { G.undo = null; present(doAttack(state, sel, clicked)); G.mode = 'move'; return; }
   toast('Out of range or no line of sight.'); return;
  }
  if (clicked) {
   G.selectedId = clicked.id; G.mode = clicked.side === 'player' && clicked.ap >= 1 ? 'move' : 'move'; sfx.select(); return;
  }
  if (sel && sel.side === 'player' && G.mode === 'move' && sel.ap >= 1) {
-  const events = doMove(state, sel, x, y); if (events.length) present(events);
+  const snap = { unitId: sel.id, x: sel.x, y: sel.y, ap: sel.ap, slow: sel.slow, logLen: state.log.length };
+  const events = doMove(state, sel, x, y);
+  if (events.length) { G.undo = state.result ? null : snap; present(events); }
   else toast('That tile is out of movement range.');
  }
 }
@@ -205,8 +208,24 @@ function handleAction(action) {
   G.mode = G.mode === action ? 'move' : action; sfx.select();
  } else if (action.startsWith('mode:')) { G.mode = action.slice(5); sfx.select(); }
  else if (action === 'wait') {
-  const sel = selected(); if (sel) { sel.ap = 0; sfx.select(); advanceSelection(); }
- } else if (action === 'endTurn') endTurn();
+  const sel = selected(); if (sel) { sel.ap = 0; G.undo = null; sfx.select(); advanceSelection(); }
+ } else if (action === 'undo') undoMove();
+ else if (action === 'surrender') {
+  if (G.battle && !G.busy && (G.battle.stale || 0) >= 3) { G.undo = null; present(surrender(G.battle)); }
+ }
+ else if (action === 'speed') { G.speed = G.speed === 2 ? 1 : 2; p.speed = G.speed; save();
+  toast('Battle speed ' + G.speed + 'x'); }
+ else if (action === 'endTurn') endTurn();
+}
+function undoMove() { // take back last move, only before attack/ability/reshape
+ const u = G.undo, state = G.battle;
+ if (!u || !state || G.busy || state.result || state.phase !== 'player') return;
+ const unit = state.units.find((x) => x.id === u.unitId);
+ if (!unit || !unit.alive || unitAt(state, u.x, u.y)) { G.undo = null; return; }
+ unit.x = u.x; unit.y = u.y; unit.ap = u.ap; unit.slow = u.slow;
+ state.log.length = Math.min(state.log.length, u.logLen);
+ state.log.push(typeById(unit.typeId).name + ' steps back (move undone).');
+ G.animOffsets.delete(unit.id); G.selectedId = unit.id; G.mode = 'move'; G.undo = null; sfx.select();
 }
 function advanceSelection() {
  const next = G.battle.units.find((u) => u.alive && u.side === 'player' && u.ap >= 1); if (next) { G.selectedId = next.id; G.mode = 'move'; }
@@ -264,6 +283,8 @@ canvas.addEventListener('pointermove', (ev) => {
  else if (k === 'f') G.mode = 'attack';
  else if (k === 'q') G.mode = 'ability';
  else if (k === 'e') endTurn();
+ else if (k === 'u') undoMove();
+ else if (k === 'x') handleAction('speed');
  else if (k === 'escape') G.mode = 'move';
 });
 // ---- screenshot staging and the frame loop ----
@@ -296,6 +317,7 @@ function stageShot(shot) {
   'Ley tiles grant Momentum.', 'Stormcaller preview: 98% hit, 7 damage.']; const storm = state.units.find((u) => u.typeId === 'stormcaller');
  const brute = state.units.find((u) => u.typeId === 'brute'); G.selectedId = storm.id; if (shot === 'cover') {
   G.mode = 'move'; G.hoverTile = { x: brute.x, y: brute.y };
+  G.undo = { unitId: storm.id, x: 3, y: 5, ap: 2, slow: 0, logLen: state.log.length };
   G.banner = { text: 'FLOOD  -3 MOMENTUM', sub: 'Brute flooded: +40% to be hit · Turn 5 vs par 7 · Battle 9/12',
    until: nowMs() + 60000, dur: 60000 }; G.stagedChip = { x: 4, y: 4, text: 'FLOOD -3' };
   G.tileFx.push({ x: brute.x, y: brute.y, kind: 'flood', born: nowMs() + 2850 });
@@ -315,7 +337,7 @@ function frame(now) {
     banner('YOUR TURN', 'Turn ' + G.battle.turn + ' · ' + objectiveLine(G.battle), 1150); sfx.turn();
    }
   } else {
-   G.nextStepAt = now + (reducedMotion ? 40 : 430);
+   G.nextStepAt = now + (reducedMotion ? 40 : 430 / G.speed);
   }
  }
  for (const [id, off] of G.animOffsets) {

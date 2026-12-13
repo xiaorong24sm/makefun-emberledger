@@ -129,3 +129,33 @@ export function runEnemyPhase(state) {
  return all;
 }
 
+
+// ---- intent forecast (pure, no mutation): mirrors enemyAct — attack in
+// place, else best move tile (raiders rush shrine), then attack from there.
+// [{unitId, kind:attack|shrine|advance|hold, tx, ty, targetId?, hit?, dmg?}]
+export function forecastIntents(state) {
+ const out = []; if (state.result) return out;
+ for (const unit of aliveUnits(state, 'enemy')) {
+  const ai = typeById(unit.typeId).ai, rush = state.battle.objective === 'defend' && unit.typeId === 'raider';
+  const atk = rush ? null : bestAttack(state, unit);
+  if (atk) { const p = attackPreview(state, unit, atk.foe);
+   out.push({ unitId: unit.id, kind: 'attack', tx: atk.foe.x, ty: atk.foe.y, targetId: atk.foe.id,
+    hit: p.hit, dmg: p.dmg, lethal: p.lethal }); continue; }
+  const target = rush ? (objectiveTiles(state, 'shrine')[0] || pickTarget(state, unit)) : pickTarget(state, unit);
+  if (!target) continue;
+  if (ai === 'guard' && dist(unit, target) > 4) { out.push({ unitId: unit.id, kind: 'hold', tx: unit.x, ty: unit.y }); continue; }
+  let bestTile = null, bestScore = -Infinity; const stay = tileScore(state, unit, unit, target);
+  for (const tile of moveRange(state, unit).values()) {
+   const sc = tileScore(state, unit, tile, target) + (rush && terrainAt(state, tile.x, tile.y) === 'shrine' ? 50 : 0);
+   if (sc > bestScore) { bestScore = sc; bestTile = tile; } }
+  const dest = bestTile && bestScore > stay ? bestTile : unit;
+  if (rush) { out.push({ unitId: unit.id, kind: 'shrine', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y }); continue; }
+  const ox = unit.x, oy = unit.y; unit.x = dest.x; unit.y = dest.y; // probe attack, then restore
+  const atk2 = bestAttack(state, unit), p2 = atk2 ? attackPreview(state, unit, atk2.foe) : null;
+  unit.x = ox; unit.y = oy;
+  out.push(atk2 ? { unitId: unit.id, kind: 'attack', tx: atk2.foe.x, ty: atk2.foe.y, targetId: atk2.foe.id,
+    hit: p2.hit, dmg: p2.dmg, lethal: p2.lethal, dx: dest.x, dy: dest.y }
+   : { unitId: unit.id, kind: 'advance', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y });
+ }
+ return out;
+}

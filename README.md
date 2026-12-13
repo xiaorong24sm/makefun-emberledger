@@ -10,7 +10,10 @@ mid-battle to **RAISE** walls (-3), **FLOOD** tiles (-3) and **IGNITE**
 forests (-2). Hovering a tile shows its reshape price chip and a ghost of the
 new terrain;
 every attack shows hit %, damage, counterattack and a KILL marker before
-you commit. Beat par with no losses for three stars.
+you commit. Red dashed arrows forecast every foe attack next phase —
+move, wall or flood to break it. Undo a move, toggle 1x/2x battle speed,
+and if a sealed battle stalls for 3 turns the ledger offers a hint and
+surrender instead of a softlock. Beat par with no losses for three stars.
 
 ## The numbers (all real, all in `game/src/data.js`)
 
@@ -33,7 +36,7 @@ you commit. Beat par with no losses for three stars.
 - Terrain matters: forest cover (-20% to be hit), high ground (+10% hit,
   +1 damage), water (+40% to be hit, slows, douses fire, conducts
   lightning), burning tiles (3 damage per turn), walls block sight.
-- Momentum: start 4 (6 in the first three battles), cap 10, +2 per
+- Momentum: start 4 (6 in battles 1-3, 10 and 12), cap 10, +2 per
   kill, +1 per ally on a ley tile.
   Max 2 reshapes per turn — spend it where it redraws the fight.
 - All 24 unit types are procedural canvas characters (distinct
@@ -51,7 +54,7 @@ the make.fun dossier from `game/` + `screenshots/`.
 
 - `game/src/data.js` — terrain, 24 unit types, 12 battles, 24 relics, 36 medals
 - `game/src/sim.js` — movement, line of sight, previews, reshaping, objectives
-- `game/src/ai.js` — the twelve enemy behaviours and the enemy phase
+- `game/src/ai.js` — twelve enemy behaviours, enemy phase, intent forecast
 - `game/src/render.js` — board, right info rail, action bar, spec strip, screens
 - `game/src/save.js` — profile, collection accounting, medal awards, draft
 - `game/src/audio.js` — synthesized sound effects
