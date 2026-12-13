@@ -10,8 +10,9 @@ mid-battle to **RAISE** walls (-3), **FLOOD** tiles (-3) and **IGNITE**
 forests (-2). Hovering a tile shows its reshape price chip and a ghost of the
 new terrain;
 every attack shows hit %, damage, counterattack and a KILL marker before
-you commit. Red dashed arrows forecast every foe attack next phase —
-move, wall or flood to break it. Undo a move, toggle 1x/2x battle speed,
+you commit. Red dashed arrows forecast every foe attack next phase, and
+corner badges forecast foe specials (ignite, flood, raise, heal) on the
+exact tile — move, wall or flood to break the plan. Undo a move, toggle 1x/2x battle speed,
 and if a sealed battle stalls for 3 turns the ledger offers a hint and
 surrender instead of a softlock. Beat par with no losses for three stars.
 
