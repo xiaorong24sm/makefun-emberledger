@@ -1,27 +1,28 @@
 // EMBERLEDGER enemy AI — twelve behaviours (kite, hunter, guard, support,
 // igniter, raiser, duelist, boss...) sharing tile scoring and attack
 // choice, plus escort pathing and the animated enemy-phase step list.
-import { typeById } from './data.js'; import { dist, terrainAt, unitAt, moveRange, canAttack, attackPreview, doMove, doAttack,
- startTurn, checkEnd, objectiveTiles, log, key, aliveUnits, unitName } from './sim.js'; function pickTarget(state, unit) {
+import { typeById, typeOf } from './data.js'; import { dist, terrainAt, unitAt, moveRange, canAttack, attackPreview, doMove, doAttack,
+ startTurn, checkEnd, objectiveTiles, log, key, aliveUnits, unitName, byId,
+ dijkstra, DIRS, inBounds } from './sim.js'; function pickTarget(state, unit) {
  const foes = state.units.filter((u) => u.alive && u.side !== 'enemy'); if (!foes.length) return null;
- const ai = typeById(unit.typeId).ai; const escort = foes.find((u) => u.side === 'escort'); if (ai === 'hunter') {
+ const ai = typeOf(unit).ai; const escort = foes.find((u) => u.side === 'escort'); if (ai === 'hunter') {
   if (escort && unit.typeId === 'hound') return escort;
   return [...foes].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp || dist(unit, a) - dist(unit, b))[0];
  }
  if (ai === 'duelist' || ai === 'boss')
   return [...foes].filter((u) => u.side === 'player')
-   .sort((a, b) => b.atk - a.atk || dist(unit, a) - dist(unit, b))[0] || foes[0]; return [...foes].sort((a, b) => dist(unit, a) - dist(unit, b))[0];
+   .sort((a, b) => b.atk - a.atk || dist(unit, a) - dist(unit, b))[0] || foes[0];
+ return [...foes].sort((a, b) => dist(unit, a) - dist(unit, b))[0];
 }
 function tileScore(state, unit, tile, target) {
- const ai = typeById(unit.typeId).ai; const d = Math.abs(tile.x - target.x) + Math.abs(tile.y - target.y);
+ const ai = typeOf(unit).ai; const d = Math.abs(tile.x - target.x) + Math.abs(tile.y - target.y);
  const t = terrainAt(state, tile.x, tile.y); let score = 0; if (ai === 'kite') {
   score -= Math.abs(d - unit.rMax) * 3;         // stay at max range
   if (d < unit.rMin) score -= 20;
  } else {
   score -= d * 3; if (d >= unit.rMin && d <= unit.rMax) score += 12;
  }
- if (t === 'high') score += 4; if (t === 'forest') score += 3; if (t === 'fire') score -= 15; if (t === 'water') score -= 6;
- if (t === 'ley') score -= 2; // deny nothing, just avoid wasting the tile
+ score += { high: 4, forest: 3, fire: -15, water: -6, ley: -2 }[t] || 0;
  return score;
 }
 function bestAttack(state, unit) {
@@ -31,71 +32,82 @@ function bestAttack(state, unit) {
  }
  return best;
 }
-function trySpecial(state, unit) {
- if (unit.specialUsed || unit.ap < 1) return null; const ai = typeById(unit.typeId).ai; const events = []; if (ai === 'support') {
-  const hurt = state.units.filter((u) => u.alive && u.side === 'enemy' &&
-   u.hp < u.maxHp * 0.6 && dist(unit, u) <= 3)
-   .sort((a, b) => a.hp - b.hp)[0]; if (hurt) {
-   hurt.hp = Math.min(hurt.maxHp, hurt.hp + 8); unit.specialUsed = true; unit.ap -= 1;
-   events.push({ type: 'heal', unitId: hurt.id, amount: 8, x: hurt.x, y: hurt.y });
-   log(state, 'Tide Shaman mends ' + unitName(hurt) + ' for 8.'); return events;
-  }
+// ---- enemy specials: planSpecial is pure (forecast reads it), trySpecial
+// applies the same plan. Heal (support) outranks reshaping the field.
+const SPECIAL_TERRAIN = { igniter: ['plain', 'forest'], raiser: ['plain', 'forest'],
+ support: ['plain', 'forest', 'fire'] };
+const SPECIAL_KIND = { igniter: 'ignite', raiser: 'raise', support: 'flood' };
+function planSpecial(state, unit, assumeAp) { // forecast assumes fresh 2 AP (upkeep resets)
+ if (unit.specialUsed || (assumeAp ?? unit.ap) < 1) return null; const ai = typeOf(unit).ai;
+ if (ai === 'support') {
+  const hurt = aliveUnits(state, 'enemy')
+   .filter((u) => u.hp < u.maxHp * 0.6 && dist(unit, u) <= 3)
+   .sort((a, b) => a.hp - b.hp)[0];
+  if (hurt) return { kind: 'heal', targetId: hurt.id, tx: hurt.x, ty: hurt.y, amount: 8 };
  }
+ if (!SPECIAL_KIND[ai]) return null;
  const players = aliveUnits(state, 'player'); if (!players.length) return null;
- const near = [...players].sort((a, b) => dist(unit, a) - dist(unit, b))[0]; if (dist(unit, near) > 4) return null;
+ const near = [...players].sort((a, b) => dist(unit, a) - dist(unit, b))[0];
+ if (dist(unit, near) > 4) return null;
  for (const [dx, dy] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) {
-  const x = near.x + dx, y = near.y + dy; if (x < 0 || y < 0 || x > 9 || y > 7 || unitAt(state, x, y)) continue;
-  const t = terrainAt(state, x, y); if (ai === 'igniter' && (t === 'plain' || t === 'forest')) {
-   state.grid[y][x] = 'fire';
-  } else if (ai === 'support' && ['plain', 'forest', 'fire'].includes(t)) {
-   state.grid[y][x] = 'water';
-  } else if (ai === 'raiser' && (t === 'plain' || t === 'forest')) {
-   state.grid[y][x] = 'wall';
-  } else continue; unit.specialUsed = true; unit.ap -= 1;
-  events.push({ type: 'reshape', reshapeId: ai === 'igniter' ? 'ignite' : ai === 'support' ? 'flood' : 'raise',
-   x, y, cost: 0, banner: unitName(unit).toUpperCase() + ' REDRAWS THE FIELD' });
-  log(state, unitName(unit) + ' reshapes the field.'); return events;
+  const x = near.x + dx, y = near.y + dy;
+  if (x < 0 || y < 0 || x > 9 || y > 7 || unitAt(state, x, y)) continue;
+  if (SPECIAL_TERRAIN[ai].includes(terrainAt(state, x, y)))
+   return { kind: SPECIAL_KIND[ai], tx: x, ty: y };
  }
  return null;
 }
+function trySpecial(state, unit) {
+ const plan = planSpecial(state, unit); if (!plan) return null;
+ unit.specialUsed = true; unit.ap -= 1;
+ if (plan.kind === 'heal') {
+  const hurt = byId(state, plan.targetId);
+  hurt.hp = Math.min(hurt.maxHp, hurt.hp + plan.amount);
+  log(state, 'Tide Shaman mends ' + unitName(hurt) + ' for 8.');
+  return [{ type: 'heal', unitId: hurt.id, amount: plan.amount, x: hurt.x, y: hurt.y }];
+ }
+ state.grid[plan.ty][plan.tx] = { ignite: 'fire', flood: 'water', raise: 'wall' }[plan.kind];
+ log(state, unitName(unit) + ' reshapes the field.');
+ return [{ type: 'reshape', reshapeId: plan.kind, x: plan.tx, y: plan.ty, cost: 0,
+  banner: unitName(unit).toUpperCase() + ' REDRAWS THE FIELD' }];
+}
+// Best move tile by tileScore (null = stay), shared by enemyAct + forecast.
+function bestMoveTile(state, unit, target, rush) {
+ let bestTile = null, bestScore = -Infinity;
+ const stayScore = tileScore(state, unit, unit, target);
+ for (const tile of moveRange(state, unit).values()) {
+  const sc = tileScore(state, unit, tile, target) +
+   (rush && terrainAt(state, tile.x, tile.y) === 'shrine' ? 50 : 0);
+  if (sc > bestScore) { bestScore = sc; bestTile = tile; }
+ }
+ return bestTile && bestScore > stayScore ? bestTile : null;
+}
 // ---- per-foe turn: special behaviour, move, attack ----
 function enemyAct(state, unit) {
- if (!unit.alive || unit.ap < 1 || state.result) return []; const ai = typeById(unit.typeId).ai;
+ if (!unit.alive || unit.ap < 1 || state.result) return []; const ai = typeOf(unit).ai;
  const shrineRush = state.battle.objective === 'defend' &&
   unit.typeId === 'raider'; const special = trySpecial(state, unit); if (special && unit.ap < 1) return special;
  const events = special || []; const atk = bestAttack(state, unit);
  if (atk && !shrineRush) return events.concat(doAttack(state, unit, atk.foe)); const target = shrineRush
   ? (objectiveTiles(state, 'shrine')[0] || pickTarget(state, unit))
   : pickTarget(state, unit); if (!target) return events; if (ai === 'guard' && dist(unit, target) > 4 && !atk) { unit.ap = 0; return events; }
- const range = moveRange(state, unit); let bestTile = null, bestScore = -Infinity;
- const stayScore = tileScore(state, unit, unit, target); for (const tile of range.values()) {
-  const s = tileScore(state, unit, tile, target) +
-   (shrineRush && terrainAt(state, tile.x, tile.y) === 'shrine' ? 50 : 0); if (s > bestScore) { bestScore = s; bestTile = tile; }
- }
- if (bestTile && bestScore > stayScore) {
-  events.push(...doMove(state, unit, bestTile.x, bestTile.y));
- } else {
-  unit.ap -= 1;
- }
+ const dest = bestMoveTile(state, unit, target, shrineRush);
+ if (dest) events.push(...doMove(state, unit, dest.x, dest.y)); else unit.ap -= 1;
  if (unit.ap >= 1 && !state.result) {
   const atk2 = bestAttack(state, unit); if (atk2) events.push(...doAttack(state, unit, atk2.foe));
  }
  return events;
 }
 export function exitDistanceField(state) {
- const exits = objectiveTiles(state, 'exit'); const field = new Map(); const queue = [];
- for (const e of exits) { field.set(key(e.x, e.y), 0); queue.push({ ...e, cost: 0 }); }
- while (queue.length) {
-  queue.sort((a, b) => a.cost - b.cost); const cur = queue.shift(); if (cur.cost > field.get(key(cur.x, cur.y))) continue;
-  for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-   const x = cur.x + dx, y = cur.y + dy; if (x < 0 || y < 0 || x > 9 || y > 7) continue; const t = terrainAt(state, x, y);
-   if (t === 'wall') continue; const step = t === 'fire' ? 6 : t === 'water' || t === 'forest' || t === 'high' ? 2 : 1;
-   const cost = cur.cost + step; const k = key(x, y); if (!field.has(k) || cost < field.get(k)) {
-    field.set(k, cost); queue.push({ x, y, cost });
+ const best = dijkstra(objectiveTiles(state, 'exit').map((e) => ({ ...e, cost: 0 })),
+  (cur, relax) => {
+   for (const [dx, dy] of DIRS) {
+    const x = cur.x + dx, y = cur.y + dy; if (!inBounds(x, y)) continue;
+    const t = terrainAt(state, x, y); if (t === 'wall') continue;
+    relax(x, y, cur.cost + ({ fire: 6, water: 2, forest: 2, high: 2 }[t] || 1));
    }
-  }
- }
- return field;
+  });
+ return new Map([...best].map(([k, v]) => [k, v.cost]));
 }
 // ---- escort pathing and the enemy phase ----
 export function moveEscort(state) {
@@ -113,14 +125,13 @@ export function moveEscort(state) {
  if (events.length) log(state, 'The Auditor advances toward the exit.'); return events;
 }
 export function enemySteps(state) {
- const steps = []; steps.push({ label: 'enemy-upkeep', run: () => startTurn(state, 'enemy') });
- for (const unit of state.units.filter((u) => u.side === 'enemy')) {
-  steps.push({ label: 'enemy-act', unitId: unit.id, run: () => enemyAct(state, unit) });
- }
- steps.push({ label: 'escort', run: () => moveEscort(state) }); steps.push({ label: 'next-turn', run: () => {
+ const steps = [{ label: 'enemy-upkeep', run: () => startTurn(state, 'enemy') },
+  ...state.units.filter((u) => u.side === 'enemy')
+   .map((unit) => ({ label: 'enemy-act', unitId: unit.id, run: () => enemyAct(state, unit) })),
+  { label: 'escort', run: () => moveEscort(state) }, { label: 'next-turn', run: () => {
   if (state.result) return []; state.turn++; state.phase = 'player'; const events = startTurn(state, 'player');
   checkEnd(state, events); return events;
- } }); return steps;
+ } }]; return steps;
 }
 export function runEnemyPhase(state) {
  const all = []; for (const step of enemySteps(state)) {
@@ -130,32 +141,52 @@ export function runEnemyPhase(state) {
 }
 
 
-// ---- intent forecast (pure, no mutation): mirrors enemyAct — attack in
-// place, else best move tile (raiders rush shrine), then attack from there.
-// [{unitId, kind:attack|shrine|advance|hold, tx, ty, targetId?, hit?, dmg?}]
+// ---- intent forecast (pure, no mutation): mirrors enemyAct — special
+// first (planSpecial: ignite/raise/flood/heal), then attack in place, else
+// best move tile (raiders rush shrine), then attack from there. A special
+// spends 1 AP, so after one a foe can attack in place OR move, not both.
+// [{unitId, kind:attack|shrine|advance|hold, tx, ty, targetId?, hit?, dmg?,
+//   special?: {kind:ignite|raise|flood|heal, tx, ty, targetId?, amount?}}]
 export function forecastIntents(state) {
  const out = []; if (state.result) return out;
  for (const unit of aliveUnits(state, 'enemy')) {
-  const ai = typeById(unit.typeId).ai, rush = state.battle.objective === 'defend' && unit.typeId === 'raider';
+  const ai = typeOf(unit).ai, rush = state.battle.objective === 'defend' && unit.typeId === 'raider';
+  const special = planSpecial(state, unit, 2);
+  // Probe with the special applied: a raised wall blocks movement/LOS and
+  // ignited/flooded tiles change tile scores, so attack + move choices
+  // must see the redrawn field. Restored before the next foe (pure).
+  const savedTile = special && special.kind !== 'heal' ? state.grid[special.ty][special.tx] : null;
+  if (savedTile !== null)
+   state.grid[special.ty][special.tx] = { ignite: 'fire', flood: 'water', raise: 'wall' }[special.kind];
+  const base = { ...(special ? { special } : {}), unitId: unit.id };
   const atk = rush ? null : bestAttack(state, unit);
-  if (atk) { const p = attackPreview(state, unit, atk.foe);
-   out.push({ unitId: unit.id, kind: 'attack', tx: atk.foe.x, ty: atk.foe.y, targetId: atk.foe.id,
-    hit: p.hit, dmg: p.dmg, lethal: p.lethal }); continue; }
-  const target = rush ? (objectiveTiles(state, 'shrine')[0] || pickTarget(state, unit)) : pickTarget(state, unit);
-  if (!target) continue;
-  if (ai === 'guard' && dist(unit, target) > 4) { out.push({ unitId: unit.id, kind: 'hold', tx: unit.x, ty: unit.y }); continue; }
-  let bestTile = null, bestScore = -Infinity; const stay = tileScore(state, unit, unit, target);
-  for (const tile of moveRange(state, unit).values()) {
-   const sc = tileScore(state, unit, tile, target) + (rush && terrainAt(state, tile.x, tile.y) === 'shrine' ? 50 : 0);
-   if (sc > bestScore) { bestScore = sc; bestTile = tile; } }
-  const dest = bestTile && bestScore > stay ? bestTile : unit;
-  if (rush) { out.push({ unitId: unit.id, kind: 'shrine', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y }); continue; }
-  const ox = unit.x, oy = unit.y; unit.x = dest.x; unit.y = dest.y; // probe attack, then restore
-  const atk2 = bestAttack(state, unit), p2 = atk2 ? attackPreview(state, unit, atk2.foe) : null;
-  unit.x = ox; unit.y = oy;
-  out.push(atk2 ? { unitId: unit.id, kind: 'attack', tx: atk2.foe.x, ty: atk2.foe.y, targetId: atk2.foe.id,
-    hit: p2.hit, dmg: p2.dmg, lethal: p2.lethal, dx: dest.x, dy: dest.y }
-   : { unitId: unit.id, kind: 'advance', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y });
+  let intent = null;
+  if (atk) {
+   const p = attackPreview(state, unit, atk.foe);
+   intent = { ...base, kind: 'attack', tx: atk.foe.x, ty: atk.foe.y,
+    targetId: atk.foe.id, hit: p.hit, dmg: p.dmg, lethal: p.lethal };
+  } else {
+   const target = rush ? (objectiveTiles(state, 'shrine')[0] || pickTarget(state, unit))
+    : pickTarget(state, unit);
+   if (!target || (ai === 'guard' && dist(unit, target) > 4)) {
+    if (target || special) intent = { ...base, kind: 'hold', tx: unit.x, ty: unit.y };
+   } else {
+    const dest = bestMoveTile(state, unit, target, rush) || unit;
+    if (rush) intent = { ...base, kind: 'shrine', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y };
+    else if (special) // AP spent on the special: move only, no attack after
+     intent = { ...base, kind: 'advance', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y };
+    else {
+     const ox = unit.x, oy = unit.y; unit.x = dest.x; unit.y = dest.y; // probe, then restore
+     const atk2 = bestAttack(state, unit), p2 = atk2 ? attackPreview(state, unit, atk2.foe) : null;
+     unit.x = ox; unit.y = oy;
+     intent = atk2 ? { ...base, kind: 'attack', tx: atk2.foe.x, ty: atk2.foe.y,
+       targetId: atk2.foe.id, hit: p2.hit, dmg: p2.dmg, lethal: p2.lethal, dx: dest.x, dy: dest.y }
+      : { ...base, kind: 'advance', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y };
+    }
+   }
+  }
+  if (savedTile !== null) state.grid[special.ty][special.tx] = savedTile;
+  if (intent) out.push(intent);
  }
  return out;
 }
