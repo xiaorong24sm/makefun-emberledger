@@ -12,7 +12,7 @@ export const STAT_KEYS = ['wins','routs','seizes','defends','escorts','survives'
   squad: CLASSES.slice(0, 4).map((c) => c.id),
   relics: [], codex: [], medals: [],
   stats: Object.fromEntries(STAT_KEYS.map((k) => [k, 0])),
-  dailyDone: [], endlessBest: 0, muted: false,
+  dailyDone: [], endlessBest: 0, muted: false, speed: 1,
  };
 }
 const cleanList = (v, valid) => Array.isArray(v)
@@ -34,7 +34,7 @@ const cleanList = (v, valid) => Array.isArray(v)
    if (!m) return false; const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
    return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3]; };
   p.dailyDone = Array.isArray(raw.dailyDone)
-  ? [...new Set(raw.dailyDone.filter(validDate))].slice(-60) : []; p.endlessBest = cleanNum(raw.endlessBest, 0, 999, 0); p.muted = raw.muted === true; p.stats.relics = p.relics.length;
+  ? [...new Set(raw.dailyDone.filter(validDate))].slice(-60) : []; p.endlessBest = cleanNum(raw.endlessBest, 0, 999, 0); p.muted = raw.muted === true; p.speed = raw.speed === 2 ? 2 : 1; p.stats.relics = p.relics.length;
  p.stats.codex = p.codex.length; p.stats.dailies = p.dailyDone.length; p.stats.stars = Object.values(p.stars).reduce((a, b) => a + b, 0);
  p.stats.endlessWave = Math.max(p.stats.endlessWave, p.endlessBest); return p;
 }

@@ -47,7 +47,9 @@ export function createBattle(opts) {
   log: [], delta: { kills: 0, reshapes: 0, floods: 0, ignites: 0, raises: 0,
    momentumSpent: 0, counters: 0, heals: 0, leyTurns: 0 },
   fielded: [...squadIds], defeated: [],
- }; log(state, battle.name + ' — ' + battle.brief); return state;
+ }; log(state, battle.name + ' — ' + battle.brief); if (battle.objective === 'defend')
+  log(state, 'Block the shrine: stand on its tiles — foes cannot take what you occupy.');
+ state.stale = 0; state.lastSig = progressSignature(state); return state;
 }
 export function log(state, text) {
  state.log.push(text); if (state.log.length > 40) state.log.shift();
@@ -288,6 +290,9 @@ export function startTurn(state, side) {
   }
   if (['seize', 'defend'].includes(state.battle.objective) && has(state, 'objective+2'))
    gainMomentum(state, 2, events, 'gate-tax');
+  const sig = progressSignature(state); // stalemate: same signature as last player turn?
+  state.stale = sig === state.lastSig ? (state.stale || 0) + 1 : 0; state.lastSig = sig;
+  if (state.stale === 3) { log(state, stalemateHint(state)); events.push({ type: 'stalemate' }); }
  }
  checkEnd(state, events); return events;
 }
@@ -323,6 +328,25 @@ export function checkEnd(state, events = []) {
 export function starsFor(state) {
  if (state.result !== 'victory') return 0; const par = state.battle.par + (has(state, 'par+1') ? 1 : 0); let stars = 1;
  if (state.turn <= par + 2) stars++; if (state.turn <= par && state.deaths === 0) stars++; return stars;
+}
+// ---- stalemate detection: no HP/objective progress for 3 player turns ----
+export function progressSignature(state) {
+ const hp = (side) => aliveUnits(state, side).reduce((n, u) => n + u.hp, 0);
+ const esc = byId(state, state.escortId); const timed = ['defend', 'survive'].includes(state.battle.objective);
+ return [hp('enemy'), hp('player'), esc ? esc.x + ',' + esc.y : '-', timed ? state.turn : 0,
+  state.shrineWarned || 0].join('|');
+}
+export function stalemateHint(state) {
+ const o = state.battle.objective; return 'No progress in 3 turns. ' + (o === 'seize'
+  ? 'Flood the gate guard or wall a lane past them — standing on GATE wins.'
+  : o === 'defend' ? 'Stand on shrine tiles to block raiders; flood sapper walls open.'
+  : o === 'escort' ? 'Clear or wall off the Auditor lane; she paths around walls.'
+  : 'Reshape: flood foes (+40% to be hit), ignite cover, wall their line.');
+}
+export function surrender(state) {
+ if (state.result) return []; state.result = 'defeat';
+ log(state, 'You close the ledger and surrender the page.');
+ return [{ type: 'end', result: 'defeat' }];
 }
 // ---- Daily Ledger and Endless Margin generators ----
 export function dailyBattle(dateStr) {
