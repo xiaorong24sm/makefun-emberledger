@@ -15,6 +15,10 @@ corner badges forecast foe specials (ignite, flood, raise, heal) on the
 exact tile — move, wall or flood to break the plan. Undo a move, toggle 1x/2x battle speed,
 and if a sealed battle stalls for 3 turns the ledger offers a hint and
 surrender instead of a softlock. Beat par with no losses for three stars.
+The campaign atlas scouts each battle before you commit — a route-preview
+mini-map (spawns, foes, objective) plus counter tips for its foes — and
+reads your squad's synergy (ranged count, healer, cheap reshapes,
+Momentum engine) as you pick six. Codex entries for foes carry counters.
 
 ## The numbers (all real, all in `game/src/data.js`)
 
@@ -58,7 +62,7 @@ the make.fun dossier from `game/` + `screenshots/`.
 - `game/src/ai.js` — twelve enemy behaviours, enemy phase, intent forecast
 - `game/src/render.js` — board, right info rail, action bar, spec strip, screens
 - `game/src/save.js` — profile, collection accounting, medal awards, draft
-- `game/src/audio.js` — synthesized sound effects
+- `game/src/audio.js` — synthesized sound effects + ambient D-minor music loop
 - `game/src/main.js` — input, screen flow, animation, screenshot staging
 
 MIT licensed. Original code, names and art; no external assets or libraries.
