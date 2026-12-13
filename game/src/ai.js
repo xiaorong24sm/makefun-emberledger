@@ -1,5 +1,8 @@
+// EMBERLEDGER enemy AI — twelve behaviours (kite, hunter, guard, support,
+// igniter, raiser, duelist, boss...) sharing tile scoring and attack
+// choice, plus escort pathing and the animated enemy-phase step list.
 import { typeById } from './data.js'; import { dist, terrainAt, unitAt, moveRange, canAttack, attackPreview, doMove, doAttack,
- startTurn, checkEnd, objectiveTiles, log, key } from './sim.js'; function pickTarget(state, unit) {
+ startTurn, checkEnd, objectiveTiles, log, key, aliveUnits, unitName } from './sim.js'; function pickTarget(state, unit) {
  const foes = state.units.filter((u) => u.alive && u.side !== 'enemy'); if (!foes.length) return null;
  const ai = typeById(unit.typeId).ai; const escort = foes.find((u) => u.side === 'escort'); if (ai === 'hunter') {
   if (escort && unit.typeId === 'hound') return escort;
@@ -35,10 +38,10 @@ function trySpecial(state, unit) {
    .sort((a, b) => a.hp - b.hp)[0]; if (hurt) {
    hurt.hp = Math.min(hurt.maxHp, hurt.hp + 8); unit.specialUsed = true; unit.ap -= 1;
    events.push({ type: 'heal', unitId: hurt.id, amount: 8, x: hurt.x, y: hurt.y });
-   log(state, 'Tide Shaman mends ' + typeById(hurt.typeId).name + ' for 8.'); return events;
+   log(state, 'Tide Shaman mends ' + unitName(hurt) + ' for 8.'); return events;
   }
  }
- const players = state.units.filter((u) => u.alive && u.side === 'player'); if (!players.length) return null;
+ const players = aliveUnits(state, 'player'); if (!players.length) return null;
  const near = [...players].sort((a, b) => dist(unit, a) - dist(unit, b))[0]; if (dist(unit, near) > 4) return null;
  for (const [dx, dy] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) {
   const x = near.x + dx, y = near.y + dy; if (x < 0 || y < 0 || x > 9 || y > 7 || unitAt(state, x, y)) continue;
@@ -50,11 +53,12 @@ function trySpecial(state, unit) {
    state.grid[y][x] = 'wall';
   } else continue; unit.specialUsed = true; unit.ap -= 1;
   events.push({ type: 'reshape', reshapeId: ai === 'igniter' ? 'ignite' : ai === 'support' ? 'flood' : 'raise',
-   x, y, cost: 0, banner: typeById(unit.typeId).name.toUpperCase() + ' REDRAWS THE FIELD' });
-  log(state, typeById(unit.typeId).name + ' reshapes the field.'); return events;
+   x, y, cost: 0, banner: unitName(unit).toUpperCase() + ' REDRAWS THE FIELD' });
+  log(state, unitName(unit) + ' reshapes the field.'); return events;
  }
  return null;
 }
+// ---- per-foe turn: special behaviour, move, attack ----
 function enemyAct(state, unit) {
  if (!unit.alive || unit.ap < 1 || state.result) return []; const ai = typeById(unit.typeId).ai;
  const shrineRush = state.battle.objective === 'defend' &&
@@ -93,6 +97,7 @@ export function exitDistanceField(state) {
  }
  return field;
 }
+// ---- escort pathing and the enemy phase ----
 export function moveEscort(state) {
  const esc = state.units.find((u) => u.id === state.escortId); if (!esc || !esc.alive || state.result) return [];
  const field = exitDistanceField(state); if (!field.size) return []; const curD = field.get(key(esc.x, esc.y));

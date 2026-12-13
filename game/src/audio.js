@@ -1,3 +1,5 @@
+// EMBERLEDGER sound — synthesized WebAudio only, no assets: two tiny
+// primitives (tone, noise) composed into the named sfx table below.
 let ctx = null; let muted = false; let unlocked = false; export function unlockAudio() { unlocked = true; ensure(); }
 export function setMuted(m) { muted = m; }
 export function isMuted() { return muted; }
@@ -21,6 +23,8 @@ function noise(dur, gain = 0.1, delay = 0, lowpass = 1200) {
  filter.frequency.value = lowpass; const g = ac.createGain(); g.gain.setValueAtTime(gain, t0);
  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); src.connect(filter).connect(g).connect(ac.destination); src.start(t0);
 }
+const arp = (notes, dur, gap, gain = 0.1) =>
+ notes.forEach((f, i) => tone(f, dur, 'triangle', gain, null, i * gap));
 export const sfx = {
  select: () => tone(660, 0.07, 'triangle', 0.06),
  move: () => { noise(0.12, 0.05, 0, 700); tone(220, 0.1, 'sine', 0.04, 180); },
@@ -36,12 +40,12 @@ export const sfx = {
  ability: () => { tone(440, 0.14, 'triangle', 0.09); tone(660, 0.18, 'triangle', 0.09, null, 0.08); },
  momentum: () => tone(880, 0.1, 'sine', 0.06, 1174),
  endTurn: () => tone(330, 0.14, 'triangle', 0.07, 262),
- victory: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.32, 'triangle', 0.1, null, i * 0.13)),
- defeat: () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.36, 'triangle', 0.1, null, i * 0.16)),
+ victory: () => arp([523, 659, 784, 1046], 0.32, 0.13),
+ defeat: () => arp([392, 330, 262, 196], 0.36, 0.16),
  draft: () => { tone(784, 0.2, 'sine', 0.09); tone(1046, 0.3, 'sine', 0.09, null, 0.12); },
  shoot: () => { noise(0.18, 0.07, 0, 3400); tone(900, 0.14, 'sine', 0.035, 420); },
  slash: () => noise(0.13, 0.11, 0, 2600),
  turn: () => { tone(523, 0.13, 'triangle', 0.07); tone(784, 0.17, 'triangle', 0.07, null, 0.1); },
- unlock: () => [659, 880, 1318].forEach((f, i) => tone(f, 0.24, 'sine', 0.08, null, i * 0.09)),
+ unlock: () => arp([659, 880, 1318], 0.24, 0.09, 0.08),
 };
 

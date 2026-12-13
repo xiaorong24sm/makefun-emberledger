@@ -1,3 +1,7 @@
+// EMBERLEDGER simulation core — pure battle rules, no rendering or input:
+// setup, movement/LOS, attack previews, Momentum reshapes and abilities,
+// turn flow, objectives, Daily/Endless generators. Returns event lists
+// that main.js presents; ai.js drives foes through the same verbs.
 import { GRID_W, GRID_H, TERRAIN, CHAR_TERRAIN, RESHAPES, MOMENTUM_CAP, MOMENTUM_START,
  CLASSES, BATTLES, RELICS, typeById } from './data.js'; export const key = (x, y) => x + ',' + y;
 export const inBounds = (x, y) => x >= 0 && y >= 0 && x < GRID_W && y < GRID_H;
@@ -17,6 +21,7 @@ let nextId = 1; export function makeUnit(typeId, side, x, y, relicHooks = []) {
 export function relicHooks(relicIds) {
  return RELICS.filter((r) => relicIds.includes(r.id)).map((r) => r.hook);
 }
+// ---- battle setup ----
 export function createBattle(opts) {
  const { battle = null, squadIds = CLASSES.slice(0, 4).map((c) => c.id),
   relicIds = [], seed = 1, mode = 'campaign', wave = 0 } = opts; const hooks = relicHooks(relicIds);
@@ -52,7 +57,11 @@ export const unitAt = (state, x, y) => state.units.find((u) => u.alive && u.x ==
 export const byId = (state, id) => state.units.find((u) => u.id === id) || null;
 export const foesOf = (state, unit) => state.units.filter((u) => u.alive &&
  (unit.side === 'enemy' ? u.side !== 'enemy' : u.side === 'enemy'));
-export const alliesOf = (state, unit) => state.units.filter((u) => u.alive && u.side === unit.side); export function enterCost(state, unit, x, y) {
+export const alliesOf = (state, unit) => state.units.filter((u) => u.alive && u.side === unit.side);
+export const unitName = (u) => typeById(u.typeId).name;
+export const aliveUnits = (state, side) => state.units.filter((u) => u.alive && (!side || u.side === side));
+// ---- movement, line of sight, attack previews ----
+export function enterCost(state, unit, x, y) {
  const t = terrainAt(state, x, y); if (t === 'wall') return 99; if (unit.side === 'player') {
   if (t === 'forest' && has(state, 'forest-free')) return 1; if (t === 'water' && has(state, 'water-free')) return 1;
  }
@@ -113,17 +122,18 @@ function hurt(state, unit, dmg, events, source) {
  let left = dmg; if (unit.shield > 0) { const absorbed = Math.min(unit.shield, left); unit.shield -= absorbed; left -= absorbed; }
  unit.hp -= left; events.push({ type: 'damage', unitId: unit.id, amount: dmg, x: unit.x, y: unit.y, source }); if (unit.hp <= 0 && unit.alive) {
   unit.alive = false; unit.hp = 0; events.push({ type: 'kill', unitId: unit.id, x: unit.x, y: unit.y });
-  log(state, typeById(unit.typeId).name + ' is crossed out.'); if (unit.side === 'enemy') {
+  log(state, unitName(unit) + ' is crossed out.'); if (unit.side === 'enemy') {
    state.delta.kills++; state.defeated.push(unit.typeId); gainMomentum(state, 2 + (has(state, 'kill+1') ? 1 : 0), events, 'kill');
   }
   if (unit.side === 'player') state.deaths++;
  }
 }
+// ---- player verbs: move, attack, reshape, ability ----
 export function doMove(state, unit, x, y) {
  const events = []; if (unit.ap < 1 || !unit.alive) return events; const range = moveRange(state, unit);
  if (!range.has(key(x, y))) return events; const path = pathTo(range, x, y); const from = { x: unit.x, y: unit.y }; unit.x = x; unit.y = y; unit.ap -= 1; const t = terrainAt(state, x, y);
  if (t === 'water' && !(unit.side === 'player' && has(state, 'water-free'))) unit.slow = Math.max(unit.slow, 1);
- events.push({ type: 'move', unitId: unit.id, path, from, x, y }); log(state, typeById(unit.typeId).name + ' moves to ' + t + '.');
+ events.push({ type: 'move', unitId: unit.id, path, from, x, y }); log(state, unitName(unit) + ' moves to ' + t + '.');
  checkEnd(state, events); return events;
 }
 export function doAttack(state, att, def) {
@@ -131,16 +141,16 @@ export function doAttack(state, att, def) {
  const preview = attackPreview(state, att, def); const roll = state.rng() * 100;
  att.ap = att.typeId === 'skirmisher' ? att.ap - 1 : 0; if (roll < preview.hit) {
   events.push({ type: 'hit', attId: att.id, defId: def.id, hit: preview.hit, dmg: preview.dmg });
-  log(state, typeById(att.typeId).name + ' hits ' + typeById(def.typeId).name + ' for ' + preview.dmg + ' (' + preview.hit + '%).');
+  log(state, unitName(att) + ' hits ' + unitName(def) + ' for ' + preview.dmg + ' (' + preview.hit + '%).');
   hurt(state, def, preview.dmg, events, 'attack');
  } else {
   events.push({ type: 'miss', attId: att.id, defId: def.id, hit: preview.hit, x: def.x, y: def.y });
-  log(state, typeById(att.typeId).name + ' misses (' + preview.hit + '%).');
+  log(state, unitName(att) + ' misses (' + preview.hit + '%).');
  }
  if (def.alive && preview.counter) {
   const cRoll = state.rng() * 100; if (cRoll < preview.counter.hit) {
    state.delta.counters += att.side === 'enemy' ? 1 : 0; events.push({ type: 'counter', attId: def.id, defId: att.id, dmg: preview.counter.dmg });
-   log(state, typeById(def.typeId).name + ' counters for ' + preview.counter.dmg + '.'); hurt(state, att, preview.counter.dmg, events, 'counter');
+   log(state, unitName(def) + ' counters for ' + preview.counter.dmg + '.'); hurt(state, att, preview.counter.dmg, events, 'counter');
   } else {
    events.push({ type: 'miss', attId: def.id, defId: att.id, hit: preview.counter.hit, x: att.x, y: att.y });
   }
@@ -148,7 +158,7 @@ export function doAttack(state, att, def) {
  checkEnd(state, events); return events;
 }
 export function reshapeCost(state, reshapeId) {
- const base = RESHAPES.find((r) => r.id === reshapeId).cost; let cost = base; if (has(state, 'reshape-1')) cost -= 1;
+ const base = RESHAPES.find((r) => r.id === reshapeId)?.cost ?? 99; let cost = base; if (has(state, 'reshape-1')) cost -= 1;
  if (has(state, reshapeId + '-1')) cost -= 1; return Math.max(1, cost);
 }
 export function canReshape(state, reshapeId, x, y) {
@@ -158,7 +168,7 @@ export function canReshape(state, reshapeId, x, y) {
  if (reshapeId === 'ignite') return t === 'plain' || t === 'forest' || t === 'ley'; return false;
 }
 const RESHAPE_RESULT = { raise: 'wall', flood: 'water', ignite: 'fire' }; export function doReshape(state, reshapeId, x, y, freeCost = null) {
- const events = []; const cost = freeCost !== null ? freeCost : reshapeCost(state, reshapeId);
+ const events = []; const cost = freeCost !== null ? Math.max(0, freeCost) : reshapeCost(state, reshapeId);
  if (state.momentum < cost || !canReshape(state, reshapeId, x, y)) return events;
  if (freeCost === null && state.reshapesThisTurn >= 2) return events; state.momentum -= cost;
  state.delta.momentumSpent += cost; state.delta.reshapes++; state.delta[{ raise: 'raises', flood: 'floods', ignite: 'ignites' }[reshapeId]]++;
@@ -193,15 +203,16 @@ export function abilityTargets(state, unit) {
 }
 export function doAbility(state, unit, x, y) {
  const events = []; const ab = typeById(unit.typeId).ability; if (!ab || unit.ap < 1) return events;
+ if (ab.kind === 'rally' && unit.rallied) return events; // Rally: once per turn
  const cost = abilityCost(state, unit); if (state.momentum < cost) return events;
  if (!abilityTargets(state, unit).some((t) => t.x === x && t.y === y)) return events; state.momentum -= cost;
- state.delta.momentumSpent += cost; unit.ap -= 1; const name = typeById(unit.typeId).name;
+ state.delta.momentumSpent += cost; unit.ap -= 1; const name = unitName(unit);
  events.push({ type: 'ability', unitId: unit.id, kind: ab.kind, x, y, cost,
   banner: ab.name.toUpperCase() + (cost ? '  -' + cost + ' MOMENTUM' : '') });
  log(state, name + ' uses ' + ab.name + (cost ? ' (-' + cost + ' Momentum)' : '') + '.');
  const hitFoe = (u, dmg, src) => { if (u && u.side === 'enemy') hurt(state, u, dmg, events, src); }; switch (ab.kind) {
   case 'shield': unit.shield = Math.max(unit.shield, ab.power); break;
-  case 'rally': gainMomentum(state, ab.power, events, 'rally'); break;
+  case 'rally': unit.rallied = true; gainMomentum(state, ab.power, events, 'rally'); break;
   case 'dash': unit.move += ab.power; unit.dashTurn = state.turn; break;
   case 'heal': {
    const u = unitAt(state, x, y); const amount = ab.power + (has(state, 'heal+4') ? 4 : 0);
@@ -232,7 +243,7 @@ export function doAbility(state, unit, x, y) {
   case 'quake':
    for (const u of state.units) {
     if (u.alive && u.side === 'enemy' && dist(unit, u) <= ab.range) {
-     u.slow = Math.max(u.slow, 1); hurt(state, u, ab.power, events, 'quake');
+     u.slow = Math.max(u.slow, 2); hurt(state, u, ab.power, events, 'quake'); // 2: survives enemy upkeep tick
     }
    }
    break;
@@ -242,6 +253,7 @@ export function doAbility(state, unit, x, y) {
  }
  checkEnd(state, events); return events;
 }
+// ---- turn flow and objectives ----
 export function startTurn(state, side) {
  const events = []; if (side === 'enemy' && state.battle.objective === 'defend' &&
    (state.shrineWarned || 0) >= 2 &&
@@ -250,13 +262,13 @@ export function startTurn(state, side) {
   state.shrineDesecrated = true; log(state, 'The shrine is desecrated.');
  }
  for (const u of state.units) {
-  if (!u.alive || (side === 'player' ? u.side === 'enemy' : u.side !== 'enemy')) continue; u.ap = 2; u.shield = 0;
+  if (!u.alive || (side === 'player' ? u.side === 'enemy' : u.side !== 'enemy')) continue; u.ap = 2; u.shield = 0; u.rallied = false;
   if (u.dashTurn !== undefined && u.dashTurn < state.turn) {
    u.move = typeById(u.typeId).move + (u.side === 'player' && has(state, 'move+1') ? 1 : 0); delete u.dashTurn;
   }
   if (terrainAt(state, u.x, u.y) === 'fire' &&
     !(u.side === 'player' && has(state, 'fire-immune'))) {
-   log(state, typeById(u.typeId).name + ' burns for 3.'); hurt(state, u, 3, events, 'fire');
+   log(state, unitName(u) + ' burns for 3.'); hurt(state, u, 3, events, 'fire');
   }
   if (u.slow > 0 && terrainAt(state, u.x, u.y) !== 'water') u.slow--;
  }
@@ -269,12 +281,12 @@ export function startTurn(state, side) {
      : 'A foe stands on the shrine! Drive them off within two turns!'); events.push({ type: 'shrine-warning', count: state.shrineWarned });
    } else state.shrineWarned = 0;
   }
-  const onLey = state.units.filter((u) => u.alive && u.side === 'player' &&
+  const onLey = aliveUnits(state, 'player').filter((u) =>
    terrainAt(state, u.x, u.y) === 'ley').length; if (onLey > 0) {
    state.delta.leyTurns += onLey; gainMomentum(state, Math.min(2, onLey) + (has(state, 'ley+1') ? 1 : 0), events, 'ley');
    log(state, 'Ley tiles grant Momentum.');
   }
-  if (['seize', 'defend'].includes(state.battle.objective) && has(state, 'gate-tax'))
+  if (['seize', 'defend'].includes(state.battle.objective) && has(state, 'objective+2'))
    gainMomentum(state, 2, events, 'gate-tax');
  }
  checkEnd(state, events); return events;
@@ -312,6 +324,7 @@ export function starsFor(state) {
  if (state.result !== 'victory') return 0; const par = state.battle.par + (has(state, 'par+1') ? 1 : 0); let stars = 1;
  if (state.turn <= par + 2) stars++; if (state.turn <= par && state.deaths === 0) stars++; return stars;
 }
+// ---- Daily Ledger and Endless Margin generators ----
 export function dailyBattle(dateStr) {
  let h = 0; for (const ch of dateStr) h = (h * 31 + ch.charCodeAt(0)) >>> 0; const rng = makeRng(h);
  const base = BATTLES[Math.floor(rng() * BATTLES.length)];

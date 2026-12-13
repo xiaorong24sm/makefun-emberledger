@@ -1,9 +1,13 @@
+// EMBERLEDGER shell — input, screen flow and presentation: turns sim
+// event lists into animation, floats, banners and sound; owns keyboard
+// and mouse, battle lifecycle, and the screenshot staging used for shots.
 import { BATTLES, CLASSES, FOES, RELICS, MEDALS, typeById } from './data.js';
 import { createBattle, doMove, doAttack, doAbility, doReshape, canAttack, unitAt,
- starsFor, dailyBattle, endlessBattle, reshapeCost, key } from './sim.js'; import { enemySteps } from './ai.js';
+ starsFor, dailyBattle, endlessBattle, reshapeCost, key, aliveUnits } from './sim.js'; import { enemySteps } from './ai.js';
 import { loadProfile, storeProfile, applyBattleResult, draftChoices, sanitizeProfile } from './save.js';
 import { render, BOARD, W, H, objectiveLine } from './render.js'; import { sfx, setMuted, unlockAudio } from './audio.js';
 const canvas = document.getElementById('game'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
+const nowMs = () => performance.now();
 const statusEl = document.getElementById('status'); const params = new URLSearchParams(location.search);
 const shotMode = params.get('shot'); const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches; const todayStr = () => {
  const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
@@ -19,19 +23,19 @@ const shotMode = params.get('shot'); const reducedMotion = matchMedia('(prefers-
  dailyLabel: todayStr(), muted: false, reducedMotion, applied: false,
 }; G.muted = G.profile.muted; setMuted(G.muted); function save() { if (!shotMode) storeProfile(localStorage, G.profile); }
 function announce(msg) { if (statusEl) statusEl.textContent = msg; }
-function toast(text, ms = 2600) { G.toast = { text, until: performance.now() + ms }; }
+function toast(text, ms = 2600) { G.toast = { text, until: nowMs() + ms }; }
 function banner(text, sub = '', ms = 1500) {
- G.banner = { text, sub, until: performance.now() + ms, dur: ms };
+ G.banner = { text, sub, until: nowMs() + ms, dur: ms };
 }
 function floatAt(x, y, text, color = '#f5ecd7', size = 20) {
  G.floats.push({ x: BOARD.x + x * BOARD.tile + BOARD.tile / 2,
-  y: BOARD.y + y * BOARD.tile + 18, text, color, size, born: performance.now() });
+  y: BOARD.y + y * BOARD.tile + 18, text, color, size, born: nowMs() });
 }
 const PROJECTILE_KIND = { archer: 'arrow', crossbowman: 'bolt', slinger: 'stone',
  pyromancer: 'flame', cultist: 'flame', hydromancer: 'drop', shaman: 'drop',
  stormcaller: 'bolt', cleric: 'light', geomancer: 'stone' }; const tilePx = (x, y) => ({ x: BOARD.x + x * BOARD.tile + BOARD.tile / 2,
  y: BOARD.y + y * BOARD.tile + BOARD.tile / 2 }); function shake(mag) {
- if (reducedMotion) return; G.shakeMag = Math.max(G.shakeMag, mag); G.shakeUntil = performance.now() + 320;
+ if (reducedMotion) return; G.shakeMag = Math.max(G.shakeMag, mag); G.shakeUntil = nowMs() + 320;
 }
 function faceToward(unit, x) {
  if (unit && x !== unit.x) G.facing.set(unit.id, x > unit.x ? 1 : -1);
@@ -39,16 +43,17 @@ function faceToward(unit, x) {
 function launchProjectile(att, def) {
  const a = tilePx(att.x, att.y), b = tilePx(def.x, def.y); const kind = PROJECTILE_KIND[att.typeId] || 'spark';
  G.projectiles.push({ x0: a.x, y0: a.y - 34, x1: b.x, y1: b.y - 30,
-  born: performance.now(), dur: 300 + Math.abs(def.x - att.x) * 55,
+  born: nowMs(), dur: 300 + Math.abs(def.x - att.x) * 55,
   arc: kind === 'arrow' || kind === 'stone' ? 44 : 16,
   kind, color: typeById(att.typeId).color }); sfx.shoot();
 }
+// ---- event presentation: animation, floats, banners, sound ----
 function present(events) {
  for (const ev of events) {
   if (ev.type === 'move') {
    sfx.move(); const unit = G.battle.units.find((u) => u.id === ev.unitId); if (unit && ev.path && ev.path.length && !reducedMotion) {
     const pts = [tilePx(ev.from.x, ev.from.y), ...ev.path.map((pt) => tilePx(pt.x, pt.y))]; G.animOffsets.set(unit.id, { x: 0, y: 0, path: pts,
-     dest: tilePx(unit.x, unit.y), born: performance.now(),
+     dest: tilePx(unit.x, unit.y), born: nowMs(),
      dur: Math.max(220, pts.length * 150) }); faceToward(unit, ev.path[ev.path.length - 1].x);
    }
   } else if (ev.type === 'hit' || ev.type === 'counter' || ev.type === 'miss') {
@@ -59,12 +64,12 @@ function present(events) {
    } else sfx.hit(); if (att && def) {
     faceToward(att, def.x); const d = Math.abs(att.x - def.x) + Math.abs(att.y - def.y); if (!reducedMotion && d > 1) launchProjectile(att, def);
     else if (!reducedMotion) {
-     const c = tilePx(def.x, def.y); G.slashes.push({ x: c.x, y: c.y - 28, born: performance.now(),
+     const c = tilePx(def.x, def.y); G.slashes.push({ x: c.x, y: c.y - 28, born: nowMs(),
       dir: def.x >= att.x ? 1 : -1, color: typeById(att.typeId).color }); sfx.slash(); G.animOffsets.set(att.id, { x: 0, y: 0,
       sx: Math.sign(def.x - att.x) * 20, sy: Math.sign(def.y - att.y) * 20,
-      born: performance.now(), dur: 260, lunge: true });
+      born: nowMs(), dur: 260, lunge: true });
     }
-    if (ev.type !== 'miss') G.flash.set(def.id, performance.now());
+    if (ev.type !== 'miss') G.flash.set(def.id, nowMs());
    }
   }
   else if (ev.type === 'damage') {
@@ -73,17 +78,17 @@ function present(events) {
   } else if (ev.type === 'kill') {
    sfx.kill(); shake(5); floatAt(ev.x, ev.y, 'CROSSED OUT', '#e8b34b', 17); const dead = G.battle.units.find((u) => u.id === ev.unitId);
    if (dead && !reducedMotion) G.deathFx.push({ typeId: dead.typeId, side: dead.side,
-    x: ev.x, y: ev.y, born: performance.now(),
+    x: ev.x, y: ev.y, born: nowMs(),
     facing: G.facing.get(dead.id) || (dead.side === 'enemy' ? -1 : 1) });
   }
   else if (ev.type === 'heal') {
    sfx.heal(); floatAt(ev.x, ev.y, '+' + ev.amount + ' HP', '#7ec850', 20); const c = tilePx(ev.x, ev.y);
-   G.rings.push({ x: c.x, y: c.y - 16, born: performance.now(), color: '#7ec850', maxR: 46 });
+   G.rings.push({ x: c.x, y: c.y - 16, born: nowMs(), color: '#7ec850', maxR: 46 });
   } else if (ev.type === 'reshape') {
    sfx[ev.reshapeId] && sfx[ev.reshapeId](); if (ev.banner) banner(ev.banner, ev.reshapeId === 'flood' ? 'Flooded foes: +40% to be hit, slowed' :
     ev.reshapeId === 'ignite' ? 'Burning tile: 3 damage per turn' : 'Wall blocks movement and sight');
    if (ev.cost) floatAt(ev.x, ev.y, '-' + ev.cost, '#e8b34b', 20);
-   if (!reducedMotion) G.tileFx.push({ x: ev.x, y: ev.y, kind: ev.reshapeId, born: performance.now() }); if (ev.reshapeId === 'raise') shake(4);
+   if (!reducedMotion) G.tileFx.push({ x: ev.x, y: ev.y, kind: ev.reshapeId, born: nowMs() }); if (ev.reshapeId === 'raise') shake(4);
   } else if (ev.type === 'ability') {
    if (ev.kind === 'chain') sfx.chain(); else sfx.ability(); if (ev.banner) banner(ev.banner);
    const unit = G.battle.units.find((u) => u.id === ev.unitId); const c = tilePx(ev.x, ev.y); if (!reducedMotion && unit) {
@@ -92,24 +97,24 @@ function present(events) {
       const k = i / 5; pts.push({ x: a.x + (c.x - a.x) * k + (i % 2 ? 12 : -12),
        y: a.y - 40 + (c.y - 30 - (a.y - 40)) * k + (i % 2 ? -10 : 8) });
      }
-     pts.push({ x: c.x, y: c.y - 30 }); G.bolts.push({ pts, born: performance.now(),
+     pts.push({ x: c.x, y: c.y - 30 }); G.bolts.push({ pts, born: nowMs(),
       color: ev.kind === 'chain' ? '#b78ef0' : '#f2762e' }); shake(4);
     } else if (ev.kind === 'volley') {
      for (let i = 0; i < 6; i++) {
       const tx = ev.x + (i % 3) - 1, ty = ev.y + Math.floor(i / 3) - 1; const b = tilePx(tx, ty);
       G.projectiles.push({ x0: a.x, y0: a.y - 44, x1: b.x, y1: b.y - 8,
-       born: performance.now() + i * 45, dur: 380, arc: 90,
+       born: nowMs() + i * 45, dur: 380, arc: 90,
        kind: 'arrow', color: '#7ec850' });
      }
      sfx.shoot();
     } else if (ev.kind === 'quake') {
-     G.rings.push({ x: a.x, y: a.y, born: performance.now(), color: '#c98a4b', maxR: 165 }); shake(7);
+     G.rings.push({ x: a.x, y: a.y, born: nowMs(), color: '#c98a4b', maxR: 165 }); shake(7);
     } else if (ev.kind === 'duel') {
-     G.slashes.push({ x: c.x, y: c.y - 28, born: performance.now(), dir: 1, color: '#e65a8a' }); sfx.slash();
+     G.slashes.push({ x: c.x, y: c.y - 28, born: nowMs(), dir: 1, color: '#e65a8a' }); sfx.slash();
     } else if (['ignite', 'flood', 'raise'].includes(ev.kind)) {
-     G.tileFx.push({ x: ev.x, y: ev.y, kind: ev.kind, born: performance.now() });
+     G.tileFx.push({ x: ev.x, y: ev.y, kind: ev.kind, born: nowMs() });
     } else {
-     G.rings.push({ x: a.x, y: a.y - 18, born: performance.now(),
+     G.rings.push({ x: a.x, y: a.y - 18, born: nowMs(),
       color: typeById(unit.typeId).color, maxR: 52 });
     }
    }
@@ -119,6 +124,7 @@ function present(events) {
   else if (ev.type === 'end') { if (ev.result === 'defeat') shake(7); onBattleEnd(ev.result); }
  }
 }
+// ---- battle lifecycle ----
 function startBattle(battleDef, battleIndex, mode, wave = 0) {
  const seed = mode === 'daily' ? Number(todayStr().replaceAll('-', ''))
   : (Date.now() % 1000000000) + battleIndex * 7919 + wave * 104729; G.battle = createBattle({ battle: battleDef, squadIds: G.profile.squad,
@@ -133,17 +139,18 @@ function onBattleEnd(result) {
  G.settlement = { stars, ...applied }; G.draft = result === 'victory' && G.battle.mode !== 'endless'
   ? draftChoices(G.profile, Date.now() % 100000) : []; save(); if (result === 'victory') sfx.victory(); else sfx.defeat();
  if (applied.unlockedClass) setTimeout(() => sfx.unlock(), 500);
- setTimeout(() => { if (G.battle && G.battle.result) G.banner = null; G.screen = 'settlement'; }, reducedMotion ? 60 : 900);
+ setTimeout(() => { if (G.screen === 'battle' && G.battle?.result) { G.banner = null; G.screen = 'settlement'; } }, reducedMotion ? 60 : 900);
  announce(result === 'victory' ? 'Victory.' : 'Defeat.');
 }
 function endTurn() {
  if (!G.battle || G.busy || G.battle.phase !== 'player' || G.battle.result) return; sfx.endTurn(); G.battle.phase = 'enemy';
- G.mode = 'move'; G.queue = enemySteps(G.battle); G.busy = true; G.nextStepAt = performance.now() + (reducedMotion ? 30 : 350);
+ G.mode = 'move'; G.queue = enemySteps(G.battle); G.busy = true; G.nextStepAt = nowMs() + (reducedMotion ? 30 : 350);
  banner('ENEMY PHASE', '', 800);
 }
 function selected() {
  return G.battle?.units.find((u) => u.id === G.selectedId && u.alive) || null;
 }
+// ---- input: tile clicks, buttons, keyboard ----
 function tileAction(x, y) {
  const state = G.battle; if (!state || G.busy || state.phase !== 'player' || state.result) return;
  const clicked = unitAt(state, x, y); if (G.mode.startsWith('reshape:')) {
@@ -167,8 +174,9 @@ function tileAction(x, y) {
  }
 }
 function handleAction(action) {
- const p = G.profile; if (action === 'menu') { G.screen = 'title'; G.battle = null; }
- else if (action === 'help') { G.backTo = G.screen === 'help' ? 'title' : G.screen; G.screen = 'help'; }
+ const p = G.profile; if (action === 'menu') { G.screen = 'title'; G.battle = null; G.busy = false; G.queue = []; }
+ else if (action === 'help') { if (G.screen === 'help') G.screen = G.backTo || 'title';
+  else { G.backTo = G.screen; G.screen = 'help'; } }
  else if (action === 'back') { G.screen = G.backTo === 'help' ? 'title' : G.backTo; }
  else if (action === 'mute') { G.muted = !G.muted; p.muted = G.muted; setMuted(G.muted); save(); }
  else if (action === 'atlas') { G.screen = 'atlas'; }
@@ -215,11 +223,27 @@ canvas.addEventListener('pointermove', (ev) => {
 }); canvas.addEventListener('pointerdown', (ev) => {
  if (ev.isTrusted) unlockAudio(); const pos = canvasPos(ev); const btn = [...G.buttons].reverse().find((b) =>
   pos.x >= b.x && pos.x <= b.x + b.w && pos.y >= b.y && pos.y <= b.y + b.h); if (btn) { handleAction(btn.action); return; }
- if ((G.screen === 'battle') && G.hoverTile) tileAction(G.hoverTile.x, G.hoverTile.y);
+ if (G.screen === 'battle') { // act on the pressed tile, not stale hover (touch/pen)
+  const tx = Math.floor((pos.x - BOARD.x) / BOARD.tile), ty = Math.floor((pos.y - BOARD.y) / BOARD.tile);
+  if (tx >= 0 && tx < 10 && ty >= 0 && ty < 8) { G.hoverTile = { x: tx, y: ty }; tileAction(tx, ty); }
+ }
 }); document.addEventListener('keydown', (ev) => {
  if (ev.isTrusted) unlockAudio(); const k = ev.key.toLowerCase(); if (k === 'h') { handleAction('help'); return; }
- if (G.screen !== 'battle' || !G.battle) {
-  if (k === 'escape') handleAction('back'); return;
+ if (G.screen !== 'battle' || !G.battle) { // keyboard path through every screen
+  if (k === 'escape') handleAction('back');
+  else if (G.screen === 'draft' && ['1', '2', '3'].includes(k) && G.draft?.[+k - 1])
+   handleAction('draft:' + G.draft[+k - 1].id);
+  else if (k === 'enter' || k === ' ') {
+   if (G.screen === 'title') handleAction('atlas');
+   else if (G.screen === 'atlas') handleAction('battle:' + (G.atlasFocus || 0));
+   else if (G.screen === 'settlement') handleAction(G.draft?.length ? 'toDraft'
+    : G.battle?.mode === 'endless' && G.battle.result === 'victory' ? 'nextWave'
+    : G.battle?.result === 'defeat' ? 'retry' : 'atlas');
+   else if (G.screen === 'draft' && G.draft?.[0]) handleAction('draft:' + G.draft[0].id);
+   else handleAction('back');
+   ev.preventDefault();
+  }
+  return;
  }
  if (!G.cursor) { const s = selected(); G.cursor = s ? { x: s.x, y: s.y } : { x: 0, y: 0 }; }
  const moves = { arrowup: [0,-1], w: [0,-1], arrowdown: [0,1], s: [0,1],
@@ -227,8 +251,9 @@ canvas.addEventListener('pointermove', (ev) => {
   G.cursor.x = Math.max(0, Math.min(9, G.cursor.x + moves[k][0]));
   G.cursor.y = Math.max(0, Math.min(7, G.cursor.y + moves[k][1])); G.hoverTile = { ...G.cursor }; ev.preventDefault();
  } else if (k === 'enter' || k === ' ') { tileAction(G.cursor.x, G.cursor.y); ev.preventDefault(); }
+ else if (G.busy) return; // mode/selection keys wait out the enemy phase
  else if (k === 'tab') {
-  const allies = G.battle.units.filter((u) => u.alive && u.side === 'player');
+  const allies = aliveUnits(G.battle, 'player');
   const idx = allies.findIndex((u) => u.id === G.selectedId); const next = allies[(idx + 1) % allies.length];
   if (next) { G.selectedId = next.id; G.cursor = { x: next.x, y: next.y }; G.mode = 'move'; }
   ev.preventDefault();
@@ -241,6 +266,7 @@ canvas.addEventListener('pointermove', (ev) => {
  else if (k === 'e') endTurn();
  else if (k === 'escape') G.mode = 'move';
 });
+// ---- screenshot staging and the frame loop ----
 function stageShot(shot) {
  const p = sanitizeProfile({
   cleared: [0,1,2,3,4,5,6,7],
@@ -271,10 +297,10 @@ function stageShot(shot) {
  const brute = state.units.find((u) => u.typeId === 'brute'); G.selectedId = storm.id; if (shot === 'cover') {
   G.mode = 'move'; G.hoverTile = { x: brute.x, y: brute.y };
   G.banner = { text: 'FLOOD  -3 MOMENTUM', sub: 'Brute flooded: +40% to be hit · Turn 5 vs par 7 · Battle 9/12',
-   until: performance.now() + 60000, dur: 60000 }; G.stagedChip = { x: 4, y: 4, text: 'FLOOD -3' };
-  G.tileFx.push({ x: brute.x, y: brute.y, kind: 'flood', born: performance.now() + 2850 });
+   until: nowMs() + 60000, dur: 60000 }; G.stagedChip = { x: 4, y: 4, text: 'FLOOD -3' };
+  G.tileFx.push({ x: brute.x, y: brute.y, kind: 'flood', born: nowMs() + 2850 });
   const a = tilePx(storm.x, storm.y), b = tilePx(brute.x, brute.y); G.projectiles.push({ x0: a.x, y0: a.y - 34, x1: b.x, y1: b.y - 30,
-   born: performance.now() + 2850, dur: 640, arc: 16, kind: 'bolt', color: '#b78ef0' });
+   born: nowMs() + 2850, dur: 640, arc: 16, kind: 'bolt', color: '#b78ef0' });
   floatAt(brute.x, brute.y, '-7', '#ffb3a3', 24); G.floats[G.floats.length - 1].born += 2850; G.floats[G.floats.length - 1].y += 58; G.floats[G.floats.length - 1].x += 42;
  } else if (shot === 'settlement') {
   state.result = 'victory'; state.turn = 6; G.applied = true; G.settlement = { stars: 3, newCodex: ['shaman'], newMedals: [MEDALS[17]],
@@ -283,7 +309,7 @@ function stageShot(shot) {
 }
 if (shotMode) stageShot(shotMode);
 function frame(now) {
- if (G.busy && G.queue.length && now >= G.nextStepAt) {
+ if (G.screen === 'battle' && G.busy && G.queue.length && now >= G.nextStepAt) { // Help/Menu pause the phase
   const step = G.queue.shift(); present(step.run()); if (!G.queue.length || (G.battle && G.battle.result)) {
    G.busy = false; G.queue = []; advanceSelection(); if (G.battle && !G.battle.result && G.battle.phase === 'player') {
     banner('YOUR TURN', 'Turn ' + G.battle.turn + ' · ' + objectiveLine(G.battle), 1150); sfx.turn();

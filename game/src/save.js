@@ -1,3 +1,6 @@
+// EMBERLEDGER profile — fuzz-safe load/store, collection accounting
+// (24 codex + 24 relics + 36 medals = 84), medal awards, battle-result
+// bookkeeping and the post-victory relic draft (choose 1 of 3).
 import { CLASSES, FOES, RELICS, MEDALS, BATTLES, COLLECTION_TOTAL } from './data.js'; const SAVE_KEY = 'emberledger-save-v1';
 export const STAT_KEYS = ['wins','routs','seizes','defends','escorts','survives','parWins','stars',
  'flawless','reshapes','floods','ignites','raises','momentumSpent','kills','counters','heals',
@@ -27,12 +30,15 @@ const cleanList = (v, valid) => Array.isArray(v)
  if (p.squad.length < 3) p.squad = classIds.slice(0, Math.min(6, classIds.length)); p.relics = cleanList(raw.relics, RELICS.map((r) => r.id));
  p.codex = cleanList(raw.codex, [...CLASSES, ...FOES].map((t) => t.id));
  p.medals = cleanList(raw.medals, MEDALS.map((m) => m.id)); if (raw.stats && typeof raw.stats === 'object')
-  for (const k of STAT_KEYS) p.stats[k] = cleanNum(raw.stats[k], 0, 1e9, 0); p.dailyDone = Array.isArray(raw.dailyDone)
-  ? [...new Set(raw.dailyDone.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))].slice(-60)
-  : []; p.endlessBest = cleanNum(raw.endlessBest, 0, 999, 0); p.muted = raw.muted === true; p.stats.relics = p.relics.length;
- p.stats.codex = p.codex.length; p.stats.stars = Object.values(p.stars).reduce((a, b) => a + b, 0);
+  for (const k of STAT_KEYS) p.stats[k] = cleanNum(raw.stats[k], 0, 1e9, 0); const validDate = (d) => { const m = typeof d === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+   if (!m) return false; const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+   return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3]; };
+  p.dailyDone = Array.isArray(raw.dailyDone)
+  ? [...new Set(raw.dailyDone.filter(validDate))].slice(-60) : []; p.endlessBest = cleanNum(raw.endlessBest, 0, 999, 0); p.muted = raw.muted === true; p.stats.relics = p.relics.length;
+ p.stats.codex = p.codex.length; p.stats.dailies = p.dailyDone.length; p.stats.stars = Object.values(p.stars).reduce((a, b) => a + b, 0);
  p.stats.endlessWave = Math.max(p.stats.endlessWave, p.endlessBest); return p;
 }
+// ---- load/store and collection accounting ----
 export function loadProfile(storage) {
  try {
   const raw = storage.getItem(SAVE_KEY); return sanitizeProfile(raw ? JSON.parse(raw) : null);
@@ -55,6 +61,7 @@ export function awardMedals(p) {
  }
  return fresh;
 }
+// ---- results, medals, relic draft ----
 export function applyBattleResult(p, state, battleIndex, stars, dateStr) {
  const d = state.delta; p.stats.battles++;
  for (const k of ['kills','reshapes','floods','ignites','raises','momentumSpent','counters','heals','leyTurns'])
