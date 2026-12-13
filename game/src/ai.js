@@ -1,7 +1,11 @@
 // EMBERLEDGER AI: 12 behaviours + intent forecast.
 import { typeById, typeOf } from './data.js'; import { dist, terrainAt, unitAt, moveRange, canAttack, attackPreview, doMove, doAttack,
  startTurn, checkEnd, objectiveTiles, log, key, aliveUnits, unitName, byId,
- dijkstra, DIRS, inBounds } from './sim.js'; function pickTarget(state, unit) {
+ dijkstra, DIRS, inBounds } from './sim.js';
+const nearest = (unit, list) => [...list].sort((a, b) => dist(unit, a) - dist(unit, b))[0];
+const rushTarget = (state, unit, rush) => rush
+ ? (objectiveTiles(state, 'shrine')[0] || pickTarget(state, unit)) : pickTarget(state, unit);
+function pickTarget(state, unit) {
  const foes = state.units.filter((u) => u.alive && u.side !== 'enemy'); if (!foes.length) return null;
  const ai = typeOf(unit).ai; const escort = foes.find((u) => u.side === 'escort'); if (ai === 'hunter') {
   if (escort && unit.typeId === 'hound') return escort;
@@ -10,7 +14,7 @@ import { typeById, typeOf } from './data.js'; import { dist, terrainAt, unitAt, 
  if (ai === 'duelist' || ai === 'boss')
   return [...foes].filter((u) => u.side === 'player')
    .sort((a, b) => b.atk - a.atk || dist(unit, a) - dist(unit, b))[0] || foes[0];
- return [...foes].sort((a, b) => dist(unit, a) - dist(unit, b))[0];
+ return nearest(unit, foes);
 }
 function tileScore(state, unit, tile, target) {
  const ai = typeOf(unit).ai; const d = Math.abs(tile.x - target.x) + Math.abs(tile.y - target.y);
@@ -32,8 +36,6 @@ function bestAttack(state, unit) {
 }
 // ---- specials: planSpecial pure (forecast), trySpecial applies.
 // Heal outranks reshaping.
-const SPECIAL_TERRAIN = { igniter: ['plain', 'forest'], raiser: ['plain', 'forest'],
- support: ['plain', 'forest', 'fire'] };
 const SPECIAL_KIND = { igniter: 'ignite', raiser: 'raise', support: 'flood' };
 function planSpecial(state, unit, assumeAp) { // forecast assumes fresh 2 AP (upkeep resets)
  if (unit.specialUsed || (assumeAp ?? unit.ap) < 1) return null; const ai = typeOf(unit).ai;
@@ -45,12 +47,13 @@ function planSpecial(state, unit, assumeAp) { // forecast assumes fresh 2 AP (up
  }
  if (!SPECIAL_KIND[ai]) return null;
  const players = aliveUnits(state, 'player'); if (!players.length) return null;
- const near = [...players].sort((a, b) => dist(unit, a) - dist(unit, b))[0];
+ const near = nearest(unit, players);
  if (dist(unit, near) > 4) return null;
  for (const [dx, dy] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) {
   const x = near.x + dx, y = near.y + dy;
   if (x < 0 || y < 0 || x > 9 || y > 7 || unitAt(state, x, y)) continue;
-  if (SPECIAL_TERRAIN[ai].includes(terrainAt(state, x, y)))
+  const t = terrainAt(state, x, y); // plain/forest; support also douses fire
+  if (t === 'plain' || t === 'forest' || (ai === 'support' && t === 'fire'))
    return { kind: SPECIAL_KIND[ai], tx: x, ty: y };
  }
  return null;
@@ -86,9 +89,8 @@ function enemyAct(state, unit) {
  const shrineRush = state.battle.objective === 'defend' &&
   unit.typeId === 'raider'; const special = trySpecial(state, unit); if (special && unit.ap < 1) return special;
  const events = special || []; const atk = bestAttack(state, unit);
- if (atk && !shrineRush) return events.concat(doAttack(state, unit, atk.foe)); const target = shrineRush
-  ? (objectiveTiles(state, 'shrine')[0] || pickTarget(state, unit))
-  : pickTarget(state, unit); if (!target) return events; if (ai === 'guard' && dist(unit, target) > 4 && !atk) { unit.ap = 0; return events; }
+ if (atk && !shrineRush) return events.concat(doAttack(state, unit, atk.foe));
+ const target = rushTarget(state, unit, shrineRush); if (!target) return events; if (ai === 'guard' && dist(unit, target) > 4 && !atk) { unit.ap = 0; return events; }
  const dest = bestMoveTile(state, unit, target, shrineRush);
  if (dest) events.push(...doMove(state, unit, dest.x, dest.y)); else unit.ap -= 1;
  if (unit.ap >= 1 && !state.result) {
@@ -144,6 +146,11 @@ export function runEnemyPhase(state) {
 // [{unitId, kind, tx, ty, targetId?, hit?, dmg?, special?}]
 export function forecastIntents(state) {
  const out = []; if (state.result) return out;
+ const attackIntent = (base, unit, foe, extra = {}) => {
+  const p = attackPreview(state, unit, foe);
+  return { ...base, kind: 'attack', tx: foe.x, ty: foe.y, targetId: foe.id,
+   hit: p.hit, dmg: p.dmg, lethal: p.lethal, ...extra };
+ };
  for (const unit of aliveUnits(state, 'enemy')) {
   const ai = typeOf(unit).ai, rush = state.battle.objective === 'defend' && unit.typeId === 'raider';
   const special = planSpecial(state, unit, 2);
@@ -156,12 +163,9 @@ export function forecastIntents(state) {
   const atk = rush ? null : bestAttack(state, unit);
   let intent = null;
   if (atk) {
-   const p = attackPreview(state, unit, atk.foe);
-   intent = { ...base, kind: 'attack', tx: atk.foe.x, ty: atk.foe.y,
-    targetId: atk.foe.id, hit: p.hit, dmg: p.dmg, lethal: p.lethal };
+   intent = attackIntent(base, unit, atk.foe);
   } else {
-   const target = rush ? (objectiveTiles(state, 'shrine')[0] || pickTarget(state, unit))
-    : pickTarget(state, unit);
+   const target = rushTarget(state, unit, rush);
    if (!target || (ai === 'guard' && dist(unit, target) > 4)) {
     if (target || special) intent = { ...base, kind: 'hold', tx: unit.x, ty: unit.y };
    } else {
@@ -171,11 +175,10 @@ export function forecastIntents(state) {
      intent = { ...base, kind: 'advance', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y };
     else {
      const ox = unit.x, oy = unit.y; unit.x = dest.x; unit.y = dest.y; // probe, then restore
-     const atk2 = bestAttack(state, unit), p2 = atk2 ? attackPreview(state, unit, atk2.foe) : null;
+     const atk2 = bestAttack(state, unit);
+     const p2 = atk2 ? attackIntent(base, unit, atk2.foe, { dx: dest.x, dy: dest.y }) : null;
      unit.x = ox; unit.y = oy;
-     intent = atk2 ? { ...base, kind: 'attack', tx: atk2.foe.x, ty: atk2.foe.y,
-       targetId: atk2.foe.id, hit: p2.hit, dmg: p2.dmg, lethal: p2.lethal, dx: dest.x, dy: dest.y }
-      : { ...base, kind: 'advance', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y };
+     intent = p2 || { ...base, kind: 'advance', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y };
     }
    }
   }

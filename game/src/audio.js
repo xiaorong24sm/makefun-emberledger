@@ -27,27 +27,30 @@ const arp = (notes, dur, gap, gain = 0.1) =>
  notes.forEach((f, i) => tone(f, dur, 'triangle', gain, null, i * gap));
 const T = (...a) => () => tone(...a); // one-tone sfx
 const N = (...a) => () => noise(...a); // one-noise sfx
+const NT = (n, t) => () => { noise(...n); tone(...t); }; // noise + tone sfx
+const TT = (a, b, d, d2, gap, g = 0.08) => // two delayed sine tones
+ () => { tone(a, d, 'sine', g); tone(b, d2, 'sine', g, null, gap); };
 export const sfx = {
  select: T(660,0.07,'triangle',0.06),
- move: () => { noise(0.12,0.05,0,700); tone(220,0.1,'sine',0.04,180); },
- hit: () => { noise(0.14,0.16,0,2000); tone(160,0.16,'square',0.07,70); },
+ move: NT([0.12,0.05,0,700],[220,0.1,'sine',0.04,180]),
+ hit: NT([0.14,0.16,0,2000],[160,0.16,'square',0.07,70]),
  miss: N(0.16,0.06,0,3000),
  kill: () => { tone(392,0.18,'triangle',0.1,196); noise(0.25,0.12,0.02,900); },
  counter: T(520,0.1,'square',0.06,340),
- heal: () => { tone(523,0.16,'sine',0.08); tone(784,0.22,'sine',0.08, null,0.1); },
- raise: () => { noise(0.3,0.14,0,500); tone(90,0.3,'sine',0.14,55); },
- flood: () => { noise(0.45,0.12,0,900); tone(300,0.4,'sine',0.05,140); },
- ignite: () => { noise(0.4,0.1,0,2600); tone(180,0.35,'sawtooth',0.04,420); },
+ heal: TT(523,784,0.16,0.22,0.1),
+ raise: NT([0.3,0.14,0,500],[90,0.3,'sine',0.14,55]),
+ flood: NT([0.45,0.12,0,900],[300,0.4,'sine',0.05,140]),
+ ignite: NT([0.4,0.1,0,2600],[180,0.35,'sawtooth',0.04,420]),
  chain: () => { tone(1200,0.12,'sawtooth',0.06,300); noise(0.1,0.08,0,5000); },
  ability: () => { tone(440,0.14,'triangle',0.09); tone(660,0.18,'triangle',0.09, null,0.08); },
  momentum: T(880,0.1,'sine',0.06,1174),
  endTurn: T(330,0.14,'triangle',0.07,262),
  victory: () => arp([523,659,784,1046],0.32,0.13),
  defeat: () => arp([392,330,262,196],0.36,0.16),
- draft: () => { tone(784,0.2,'sine',0.09); tone(1046,0.3,'sine',0.09, null,0.12); },
- shoot: () => { noise(0.18,0.07,0,3400); tone(900,0.14,'sine',0.035,420); },
+ draft: TT(784,1046,0.2,0.3,0.12,0.09),
+ shoot: NT([0.18,0.07,0,3400],[900,0.14,'sine',0.035,420]),
  slash: N(0.13,0.11,0,2600),
- turn: () => { tone(523,0.13,'triangle',0.07); tone(784,0.17,'triangle',0.07, null,0.1); },
+ turn: TT(523,784,0.13,0.17,0.1,0.07),
  unlock: () => arp([659,880,1318],0.24,0.09,0.08),
 };
 

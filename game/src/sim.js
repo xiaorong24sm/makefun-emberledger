@@ -1,4 +1,5 @@
 // EMBERLEDGER sim: pure battle rules.
+// Sections: setup, movement, verbs, turns, Daily/Endless.
 import { GRID_W, GRID_H, TERRAIN, CHAR_TERRAIN, RESHAPES, MOMENTUM_CAP, MOMENTUM_START,
  CLASSES, BATTLES, RELICS, typeById, typeOf } from './data.js';
 const { abs, min, max, floor, ceil, sign, round } = Math; export const key = (x, y) => x + ',' + y;
@@ -71,6 +72,9 @@ export function enterCost(state, unit, x, y) {
  return TERRAIN[t].cost;
 }
 export const DIRS = [[1,0],[-1,0],[0,1],[0,-1]];
+const scanTiles = (pred) => { const tiles = [];
+ for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++)
+  if (pred(x, y)) tiles.push({ x, y }); return tiles; };
 // Dijkstra: seeds + expand(node, relax); Map key->{x,y,cost,from}.
 // Shared by moveRange and ai escort routing.
 export function dijkstra(seeds, expand) {
@@ -179,11 +183,11 @@ export function reshapeCost(state, reshapeId) {
  const base = RESHAPES.find((r) => r.id === reshapeId)?.cost ?? 99; let cost = base; if (has(state, 'reshape-1')) cost -= 1;
  if (has(state, reshapeId + '-1')) cost -= 1; return max(1, cost);
 }
+const RESHAPE_TERRAIN = { raise: ['plain', 'ley', 'forest'],
+ flood: ['plain', 'forest', 'fire', 'ley'], ignite: ['plain', 'forest', 'ley'] };
 export function canReshape(state, reshapeId, x, y) {
- if (!inBounds(x, y) || unitAt(state, x, y)) return false; const t = terrainAt(state, x, y);
- if (reshapeId === 'raise') return t === 'plain' || t === 'ley' || t === 'forest';
- if (reshapeId === 'flood') return ['plain', 'forest', 'fire', 'ley'].includes(t);
- if (reshapeId === 'ignite') return t === 'plain' || t === 'forest' || t === 'ley'; return false;
+ return inBounds(x, y) && !unitAt(state, x, y) &&
+  (RESHAPE_TERRAIN[reshapeId] || []).includes(terrainAt(state, x, y));
 }
 const RESHAPE_RESULT = { raise: 'wall', flood: 'water', ignite: 'fire' };
 const RESHAPE_DELTA = { raise: 'raises', flood: 'floods', ignite: 'ignites' }; export function doReshape(state, reshapeId, x, y, freeCost = null) {
@@ -208,13 +212,10 @@ export function abilityTargets(state, unit) {
    dist(unit, u) <= ab.range && (wantEnemy ? hasLos(state, unit, u) : u.hp < u.maxHp))
    .map((u) => ({ x: u.x, y: u.y }));
  }
- const tiles = []; // reshape + pierce scan the grid
- for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++) {
-  const d = dist(unit, { x, y });
-  if (RESHAPE_RESULT[ab.kind] ? d <= ab.range && canReshape(state, ab.kind, x, y)
-   : d >= 1 && d <= ab.range && (x === unit.x || y === unit.y)) tiles.push({ x, y });
- }
- return tiles;
+ // reshape + pierce scan the grid
+ return scanTiles((x, y) => { const d = dist(unit, { x, y });
+  return RESHAPE_RESULT[ab.kind] ? d <= ab.range && canReshape(state, ab.kind, x, y)
+   : d >= 1 && d <= ab.range && (x === unit.x || y === unit.y); });
 }
 export function doAbility(state, unit, x, y) {
  const events = []; const ab = typeOf(unit).ability; if (!ab || unit.ap < 1) return events;
@@ -307,21 +308,18 @@ export function startTurn(state, side) {
  checkEnd(state, events); return events;
 }
 export function objectiveTiles(state, kind) {
- const tiles = []; for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++)
-  if (state.grid[y][x] === kind) tiles.push({ x, y }); return tiles;
+ return scanTiles((x, y) => state.grid[y][x] === kind);
 }
 export function checkEnd(state, events = []) {
  if (state.result) return state.result; const playersAlive = anyAlive(state, 'player');
  const enemiesAlive = anyAlive(state, 'enemy'); const b = state.battle; let result = null;
  if (!playersAlive) result = 'defeat';
  else if (b.objective === 'rout' && !enemiesAlive) result = 'victory';
- else if (b.objective === 'seize') {
-  if (anyOn(state, 'player', 'gate')) result = 'victory';
-  else if (!enemiesAlive) result = 'victory';
- } else if (b.objective === 'escort') {
+ else if (b.objective === 'seize' && (anyOn(state, 'player', 'gate') || !enemiesAlive))
+  result = 'victory';
+ else if (b.objective === 'escort') {
   const esc = byId(state, state.escortId); if (!esc || !esc.alive) result = 'defeat';
-  else if (terrainAt(state, esc.x, esc.y) === 'exit') result = 'victory';
-  else if (!enemiesAlive) result = 'victory';
+  else if (terrainAt(state, esc.x, esc.y) === 'exit' || !enemiesAlive) result = 'victory';
  } else if (b.objective === 'defend' && state.shrineDesecrated) result = 'defeat';
  else if ((b.objective === 'defend' || b.objective === 'survive') &&
   (state.turn > b.turns || !enemiesAlive)) result = 'victory';
@@ -371,5 +369,3 @@ export function endlessBattle(wave) {
   map: ['..........','.ff....ff.','....LL....','.~~....~~.','.~~.^^.~~.','....^^....','.ff....ff.','..........'],
   spawns: [[1,7],[2,7],[3,7],[4,7],[5,7],[6,7]], foes };
 }
-
-
