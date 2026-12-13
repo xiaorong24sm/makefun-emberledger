@@ -8,12 +8,12 @@
 <style>
 html, body { margin: 0; height: 100%; overflow: hidden; background: #120d08; }
 #game { position: fixed; inset: 0; margin: auto; display: block; touch-action: none; cursor: pointer;
-        width: min(100vw, 177.78vh); height: min(100vh, 56.25vw); }
+ width: min(100vw, 177.78vh); height: min(100vh, 56.25vw); }
 #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="Emberledger turn-based tactics. Spend Momentum to raise walls, flood and ignite tiles, preview every attack, across 12 battles."></canvas>
+<canvas id="game" aria-label="Emberledger tactics: spend Momentum to raise walls, flood and ignite tiles across 12 battles."></canvas>
 <p id="status" role="status" aria-live="polite"></p>
 <script type="module" src="./src/main.js"></script>
 </body>

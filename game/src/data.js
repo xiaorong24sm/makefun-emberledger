@@ -1,4 +1,4 @@
-// EMBERLEDGER data tables — terrain, reshapes, 24 unit types, 12 battles,
+// EMBERLEDGER data: terrain, 24 units, 12 battles, collection.
 export const GRID_W = 10, GRID_H = 8;
 // Terrain rows: 'id|name|moveCost|def|cover%|glyph'.
 export const TERRAIN = Object.fromEntries([
@@ -19,26 +19,26 @@ export const RESHAPES = [
 ].map((row) => { const [id, name, cost, verb, desc] = row.split('|');
  return { id, name, cost: +cost, verb, desc }; });
 export const MOMENTUM_CAP = 10; export const MOMENTUM_START = 4;
-// Unit rows (classes + foes): [id, name, hp, atk, def, move, rMin, rMax,
-// color, shape, extra, codex]; extra = ability tuple (classes) or ai (foes).
+// Unit rows: [id,name,hp,atk,def,move,rMin,rMax,color,shape,extra,codex]
+// extra = ability tuple (classes) or ai name (foes).
 const unitRow = (extra) => ([id, name, hp, atk, def, move, rMin, rMax, color, shape, x, codex]) =>
  ({ id, name, hp, atk, def, move, rMin, rMax, color, shape, codex, ...extra(x) });
 export const CLASSES = [
- ['vanguard','Vanguard',26,8,4,4,1,1,'#e8b34b','shield',['Shield Wall',2,'shield',6,0,'Gain a 6-point shield until next turn.'],'Holds the line while the map is rewritten.'],
- ['lancer','Lancer',22,9,3,5,1,1,'#f2762e','spear',['Piercing Charge',3,'pierce',5,3,'Strike every foe in a straight line for 5 damage.'],'Charges along ruled lines, through whoever stands there.'],
- ['archer','Archer',17,8,1,4,2,3,'#7ec850','bow',['Volley',3,'volley',4,3,'Rain arrows on a 3x3 area: 4 damage to every foe inside.'],'Flooded ground makes easy marks for her arrows.'],
- ['pyromancer','Pyromancer',16,9,1,4,1,2,'#e63b2e','flame',['Kindle',1,'ignite',0,3,'Ignite a tile within 3 for only 1 Momentum.'],'Burning tiles are sentences foes must not stand in.'],
- ['hydromancer','Hydromancer',17,8,2,4,1,2,'#3e9be6','drop',['Surge',1,'flood',0,3,'Flood a tile within 3 for only 1 Momentum.'],'Water slows boots and carries lightning.'],
- ['stormcaller','Stormcaller',16,9,1,4,1,3,'#b78ef0','bolt',['Chain Lightning',4,'chain',6,3,'6 damage, arcing to foes beside the target. Double in water.'],'Debts standing in water are collected twice.'],
- ['warden','Warden',24,7,5,3,1,1,'#4fc3a1','tower',['Bulwark',2,'raise',0,2,'Raise a wall within 2 for only 2 Momentum.'],'Raises stone instantly, to great effect.'],
- ['skirmisher','Skirmisher',19,7,2,6,1,1,'#f2d13d','dagger',['Slipstream',2,'dash',3,0,'Dash up to 3 extra tiles. Attacking does not end the turn.'],'Strikes, steps away, strikes again.'],
- ['cleric','Cleric',18,6,2,4,1,2,'#f5f0e1','cross',['Mend',2,'heal',9,3,'Restore 9 HP to an ally within 3.'],'Balances the books of the wounded.'],
- ['geomancer','Geomancer',20,8,3,4,1,2,'#c98a4b','gem',['Quake',4,'quake',4,2,'4 damage and slow to every foe within 2 tiles.'],'Feels the field through her boots, then moves it.'],
- ['duelist','Duelist',20,10,2,5,1,1,'#e65a8a','rapier',['First Blood',2,'duel',6,1,'6 damage, doubled against a foe at full HP.'],'Crosses out the proudest name first.'],
- ['banneret','Banneret',21,7,3,4,1,1,'#5ad0e6','banner',['Rally',0,'rally',3,0,'Gain 3 Momentum. Once per turn, free.'],'The banner stands; payable in Momentum.'],
+ ['vanguard','Vanguard',26,8,4,4,1,1,'#e8b34b','shield',['Shield Wall',2,'shield',6,0,'Gain 6 shield until next turn.'],'Holds the line while the map is rewritten.'],
+ ['lancer','Lancer',22,9,3,5,1,1,'#f2762e','spear',['Piercing Charge',3,'pierce',5,3,'5 damage to every foe in a line.'],'Charges along ruled lines, through whoever stands there.'],
+ ['archer','Archer',17,8,1,4,2,3,'#7ec850','bow',['Volley',3,'volley',4,3,'4 damage to every foe in a 3x3 area.'],'Flooded ground makes easy marks for her arrows.'],
+ ['pyromancer','Pyromancer',16,9,1,4,1,2,'#e63b2e','flame',['Kindle',1,'ignite',0,3,'Ignite within 3, only 1 Momentum.'],'Burning tiles are sentences foes must not stand in.'],
+ ['hydromancer','Hydromancer',17,8,2,4,1,2,'#3e9be6','drop',['Surge',1,'flood',0,3,'Flood within 3, only 1 Momentum.'],'Water slows boots and carries lightning.'],
+ ['stormcaller','Stormcaller',16,9,1,4,1,3,'#b78ef0','bolt',['Chain Lightning',4,'chain',6,3,'6 damage, arcs to nearby foes. Double in water.'],'Debts standing in water are collected twice.'],
+ ['warden','Warden',24,7,5,3,1,1,'#4fc3a1','tower',['Bulwark',2,'raise',0,2,'Raise a wall within 2, only 2 Momentum.'],'Raises stone instantly, to great effect.'],
+ ['skirmisher','Skirmisher',19,7,2,6,1,1,'#f2d13d','dagger',['Slipstream',2,'dash',3,0,'Dash 3 extra tiles. Attacking keeps your turn.'],'Strikes, steps away, strikes again.'],
+ ['cleric','Cleric',18,6,2,4,1,2,'#f5f0e1','cross',['Mend',2,'heal',9,3,'Restore 9 HP within 3.'],'Balances the books of the wounded.'],
+ ['geomancer','Geomancer',20,8,3,4,1,2,'#c98a4b','gem',['Quake',4,'quake',4,2,'4 damage + slow to foes within 2.'],'Feels the field through her boots, then moves it.'],
+ ['duelist','Duelist',20,10,2,5,1,1,'#e65a8a','rapier',['First Blood',2,'duel',6,1,'6 damage, doubled vs full-HP foes.'],'Crosses out the proudest name first.'],
+ ['banneret','Banneret',21,7,3,4,1,1,'#5ad0e6','banner',['Rally',0,'rally',3,0,'Gain 3 Momentum, once per turn.'],'The banner stands; payable in Momentum.'],
 ].map(unitRow((ab) => ({ ability: { name: ab[0], cost: ab[1], kind: ab[2],
  power: ab[3], range: ab[4], desc: ab[5] } })));
-// Enemy types: same columns, ai behaviour name in the extra slot.
+// Foes: same columns, ai in the extra slot.
 export const FOES = [
  ['raider','Raider',18,7,2,5,1,1,'#a33b3b','axe','aggressive','Shrine-first rusher. Counter: wall or flood his lane.'],
  ['brute','Brute',34,10,3,3,1,1,'#7a4a2b','maul','aggressive','Slow, enormous. Counter: flood him, focus fire, kite.'],
@@ -57,9 +57,8 @@ export const ALL_TYPES = [...CLASSES, ...FOES];
 export const typeById = (id) => ALL_TYPES.find((t) => t.id === id);
 export const typeOf = (unit) => typeById(unit.typeId);
 
-// Campaign rows: [name, objective, par, unlock, brief, map, spawns, foes,
-// extra] — map 'row/row/...', spawns 'x,y ...', foes 'id@x,y ...',
-// extra 'turnsN startN escortx,y' (any subset) decode below.
+// Battles: [name,objective,par,unlock,brief,map,spawns,foes,extra]
+// map 'row/...', spawns 'x,y', foes 'id@x,y', extra 'turnsN startN escortx,y'.
 export const BATTLES = [
  ['Ashes on the Ledger','rout',5,4,'Rout the raiders. Spend Momentum, redraw the field.','........../.ff....ff./.ff..L..../.~~....~~./.~~..^^.../....^^^^../.f......f./..........','1,7 2,7 3,7 4,7 5,7 6,7','raider@8,1 raider@7,2 slinger@9,0 hound@8,3','start6'],
  ['The Flooded Ford','seize',6,5,'Seize the gate across the river; water slows everyone.','....~~..G./.ff.~~.ff./....~~..../..L.~~.^^./....~~.^^./.ff.~~..../....~~..f./....~~....','0,3 0,4 1,3 1,4 0,2 1,5','raider@7,3 slinger@8,1 cultist@8,5 hound@9,4','start6'],
@@ -84,35 +83,35 @@ export const BATTLES = [
   else b.escort = t.slice(6).split(',').map(Number);
  } return b;
 });
-// Relics: 'id|name|hook|desc' rows — hooks interpreted in sim.js/save.js.
+// Relics: 'id|name|hook|desc'; hooks read in sim/save.
 export const RELICS = [
- 'ember-seal|Ember Seal|cap+2|Momentum cap +2.',
- 'first-entry|First Entry|start+2|Start each battle with +2 Momentum.',
- 'cheap-ink|Cheap Ink|reshape-1|Reshapes cost 1 less Momentum (min 1).',
- 'floodgate-key|Floodgate Key|flood-1|FLOOD costs 1 less Momentum.',
- 'kindling|Dry Kindling|ignite-1|IGNITE costs 1 less Momentum.',
- 'masons-rule|Mason\'s Rule|raise-1|RAISE costs 1 less Momentum.',
- 'ley-lens|Ley Lens|ley+1|Ley tiles grant +1 extra Momentum.',
- 'blood-ledger|Blood Ledger|kill+1|Kills grant +1 extra Momentum.',
- 'iron-binding|Iron Binding|def+1|Your whole squad gains +1 DEF.',
- 'sharpened-quill|Sharpened Quill|atk+1|Your whole squad gains +1 ATK.',
- 'swift-margins|Swift Margins|move+1|Your whole squad gains +1 MOVE.',
- 'thick-pages|Thick Pages|hp+4|Your whole squad gains +4 max HP.',
- 'forest-pass|Forest Pass|forest-free|Forest costs 1 to enter for your squad.',
- 'waders|Waders|water-free|Water costs 1 and never slows your squad.',
- 'ember-cloak|Ember Cloak|fire-immune|Your squad takes no burning-tile damage.',
- 'high-ledger|High Ledger|high+10|High-ground hit bonus +10% more.',
- 'counter-seal|Counter Seal|counter+20|Your counters deal +20% damage.',
- 'steady-hand|Steady Hand|hit+5|Your squad gains +5% hit chance.',
- 'second-ink|Second Ink|ability-1|Abilities cost 1 less Momentum (min 0).',
- 'medics-margin|Medic\'s Margin|heal+4|Healing restores +4 more HP.',
- 'storm-rod|Storm Rod|chain+3|Chain Lightning deals +3 damage.',
- 'gate-tax|Gate Tax|objective+2|Seizing or defending grants +2 Momentum per turn.',
- 'par-ribbon|Par Ribbon|par+1|Par counts as 1 turn longer for stars.',
+ 'ember-seal|Ember Seal|cap+2|Cap +2.',
+ 'first-entry|First Entry|start+2|Start battles +2 Momentum.',
+ 'cheap-ink|Cheap Ink|reshape-1|Reshapes -1 Momentum (min 1).',
+ 'floodgate-key|Floodgate Key|flood-1|FLOOD -1 Momentum.',
+ 'kindling|Dry Kindling|ignite-1|IGNITE -1 Momentum.',
+ 'masons-rule|Mason\'s Rule|raise-1|RAISE -1 Momentum.',
+ 'ley-lens|Ley Lens|ley+1|Ley tiles +1 Momentum.',
+ 'blood-ledger|Blood Ledger|kill+1|Kills +1 Momentum.',
+ 'iron-binding|Iron Binding|def+1|Squad +1 DEF.',
+ 'sharpened-quill|Sharpened Quill|atk+1|Squad +1 ATK.',
+ 'swift-margins|Swift Margins|move+1|Squad +1 MOVE.',
+ 'thick-pages|Thick Pages|hp+4|Squad +4 max HP.',
+ 'forest-pass|Forest Pass|forest-free|Forest costs your squad 1.',
+ 'waders|Waders|water-free|Water costs 1, never slows you.',
+ 'ember-cloak|Ember Cloak|fire-immune|No burning-tile damage.',
+ 'high-ledger|High Ledger|high+10|High-ground hit +10% more.',
+ 'counter-seal|Counter Seal|counter+20|Counters +20% damage.',
+ 'steady-hand|Steady Hand|hit+5|Squad +5% hit.',
+ 'second-ink|Second Ink|ability-1|Abilities -1 Momentum (min 0).',
+ 'medics-margin|Medic\'s Margin|heal+4|Healing +4 HP.',
+ 'storm-rod|Storm Rod|chain+3|Chain Lightning +3 damage.',
+ 'gate-tax|Gate Tax|objective+2|Seize/defend: +2 Momentum/turn.',
+ 'par-ribbon|Par Ribbon|par+1|Par +1 turn for stars.',
  'closing-seal|Closing Seal|all+1|+1 ATK, +1 DEF, Momentum cap +1.',
 ].map((row) => { const [id, name, hook, desc] = row.split('|');
  return { id, name, hook, desc }; });
-// Medals: 'name|stat|goal' rows — progress bars in the collection.
+// Medals: 'name|stat|goal'.
 export const MEDALS = [
  'First Entry|wins|1','Ledger Open|wins|3','Half Balanced|wins|6',
  'Ledger Closed|wins|12','Rout Master|routs|4','Gate Keeper|seizes|3',

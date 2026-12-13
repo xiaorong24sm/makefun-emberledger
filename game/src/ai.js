@@ -1,4 +1,4 @@
-// EMBERLEDGER enemy AI — twelve behaviours (kite, hunter, guard, support,
+// EMBERLEDGER AI: 12 behaviours + intent forecast.
 import { typeById, typeOf } from './data.js'; import { dist, terrainAt, unitAt, moveRange, canAttack, attackPreview, doMove, doAttack,
  startTurn, checkEnd, objectiveTiles, log, key, aliveUnits, unitName, byId,
  dijkstra, DIRS, inBounds } from './sim.js'; function pickTarget(state, unit) {
@@ -30,8 +30,8 @@ function bestAttack(state, unit) {
  }
  return best;
 }
-// ---- enemy specials: planSpecial is pure (forecast reads it), trySpecial
-// applies the same plan. Heal (support) outranks reshaping the field.
+// ---- specials: planSpecial pure (forecast), trySpecial applies.
+// Heal outranks reshaping.
 const SPECIAL_TERRAIN = { igniter: ['plain', 'forest'], raiser: ['plain', 'forest'],
  support: ['plain', 'forest', 'fire'] };
 const SPECIAL_KIND = { igniter: 'ignite', raiser: 'raise', support: 'flood' };
@@ -69,7 +69,7 @@ function trySpecial(state, unit) {
  return [{ type: 'reshape', reshapeId: plan.kind, x: plan.tx, y: plan.ty, cost: 0,
   banner: unitName(unit).toUpperCase() + ' REDRAWS THE FIELD' }];
 }
-// Best move tile by tileScore (null = stay), shared by enemyAct + forecast.
+// Best move tile (null = stay): enemyAct + forecast.
 function bestMoveTile(state, unit, target, rush) {
  let bestTile = null, bestScore = -Infinity;
  const stayScore = tileScore(state, unit, unit, target);
@@ -139,20 +139,16 @@ export function runEnemyPhase(state) {
 }
 
 
-// ---- intent forecast (pure, no mutation): mirrors enemyAct — special
-// first (planSpecial: ignite/raise/flood/heal), then attack in place, else
-// best move tile (raiders rush shrine), then attack from there. A special
-// spends 1 AP, so after one a foe can attack in place OR move, not both.
-// [{unitId, kind:attack|shrine|advance|hold, tx, ty, targetId?, hit?, dmg?,
-//   special?: {kind:ignite|raise|flood|heal, tx, ty, targetId?, amount?}}]
+// ---- intent forecast (pure): mirrors enemyAct. Special first
+// (1 AP: then attack in place OR move), else best tile + attack.
+// [{unitId, kind, tx, ty, targetId?, hit?, dmg?, special?}]
 export function forecastIntents(state) {
  const out = []; if (state.result) return out;
  for (const unit of aliveUnits(state, 'enemy')) {
   const ai = typeOf(unit).ai, rush = state.battle.objective === 'defend' && unit.typeId === 'raider';
   const special = planSpecial(state, unit, 2);
-  // Probe with the special applied: a raised wall blocks movement/LOS and
-  // ignited/flooded tiles change tile scores, so attack + move choices
-  // must see the redrawn field. Restored before the next foe (pure).
+  // Probe with the special applied (wall blocks, tiles rescore),
+  // then restore: forecast stays pure.
   const savedTile = special && special.kind !== 'heal' ? state.grid[special.ty][special.tx] : null;
   if (savedTile !== null)
    state.grid[special.ty][special.tx] = { ignite: 'fire', flood: 'water', raise: 'wall' }[special.kind];

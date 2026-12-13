@@ -1,4 +1,4 @@
-// EMBERLEDGER simulation core — pure battle rules, no rendering or input:
+// EMBERLEDGER sim: pure battle rules.
 import { GRID_W, GRID_H, TERRAIN, CHAR_TERRAIN, RESHAPES, MOMENTUM_CAP, MOMENTUM_START,
  CLASSES, BATTLES, RELICS, typeById, typeOf } from './data.js';
 const { abs, min, max, floor, ceil, sign, round } = Math; export const key = (x, y) => x + ',' + y;
@@ -63,7 +63,7 @@ export const aliveUnits = (state, side) => state.units.filter((u) => u.alive && 
 const anyAlive = (state, side) => aliveUnits(state, side).length > 0;
 const anyOn = (state, side, terrain) => aliveUnits(state, side)
  .some((u) => terrainAt(state, u.x, u.y) === terrain);
-// ---- movement, line of sight, attack previews ----
+// ---- movement, LOS, previews ----
 export function enterCost(state, unit, x, y) {
  const t = terrainAt(state, x, y); if (t === 'wall') return 99; if (unit.side === 'player') {
   if (t === 'forest' && has(state, 'forest-free')) return 1; if (t === 'water' && has(state, 'water-free')) return 1;
@@ -71,9 +71,8 @@ export function enterCost(state, unit, x, y) {
  return TERRAIN[t].cost;
 }
 export const DIRS = [[1,0],[-1,0],[0,1],[0,-1]];
-// Dijkstra over the grid: seeds [{x,y,cost}], expand(node, relax) offers
-// neighbours; returns Map key -> {x, y, cost, from}. Shared by moveRange
-// (unit movement) and ai.js exitDistanceField (escort routing).
+// Dijkstra: seeds + expand(node, relax); Map key->{x,y,cost,from}.
+// Shared by moveRange and ai escort routing.
 export function dijkstra(seeds, expand) {
  const best = new Map(), queue = [];
  const relax = (x, y, cost, from = null) => { const k = key(x, y);
@@ -336,7 +335,7 @@ export function starsFor(state) {
  if (state.result !== 'victory') return 0; const par = state.battle.par + (has(state, 'par+1') ? 1 : 0); let stars = 1;
  if (state.turn <= par + 2) stars++; if (state.turn <= par && state.deaths === 0) stars++; return stars;
 }
-// ---- stalemate detection: no HP/objective progress for 3 player turns ----
+// ---- stalemate: no progress for 3 turns ----
 export function progressSignature(state) {
  const hp = (side) => aliveUnits(state, side).reduce((n, u) => n + u.hp, 0);
  const esc = byId(state, state.escortId); const timed = ['defend', 'survive'].includes(state.battle.objective);
@@ -355,7 +354,7 @@ export function surrender(state) {
  log(state, 'You close the ledger and surrender the page.');
  return [{ type: 'end', result: 'defeat' }];
 }
-// ---- Daily Ledger and Endless Margin generators ----
+// ---- Daily / Endless generators ----
 const FOE_POOL = 'raider slinger hound cultist brute wraith crossbowman shaman sapper revenant golem'.split(' ');
 export function dailyBattle(dateStr) {
  let h = 0; for (const ch of dateStr) h = (h * 31 + ch.charCodeAt(0)) >>> 0; const rng = makeRng(h);

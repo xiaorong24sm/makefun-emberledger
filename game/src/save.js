@@ -1,4 +1,4 @@
-// EMBERLEDGER profile — fuzz-safe load/store, collection accounting
+// EMBERLEDGER profile: fuzz-safe save, collection.
 import { CLASSES, FOES, RELICS, MEDALS, BATTLES, COLLECTION_TOTAL } from './data.js';
 const { max, min, floor, round } = Math; const SAVE_KEY = 'emberledger-save-v1';
 export const STAT_KEYS = 'wins routs seizes defends escorts survives parWins stars flawless reshapes floods ignites raises momentumSpent kills counters heals leyTurns relics codex dailies endlessWave battles'.split(' '); export function defaultProfile() {
@@ -37,7 +37,7 @@ const cleanList = (v, valid) => Array.isArray(v)
  p.stats.codex = p.codex.length; p.stats.dailies = p.dailyDone.length; p.stats.stars = starTotal(p);
  p.stats.endlessWave = max(p.stats.endlessWave, p.endlessBest); return p;
 }
-// ---- load/store and collection accounting ----
+// ---- load/store, collection ----
 export function loadProfile(storage) {
  try { const raw = storage.getItem(SAVE_KEY); return sanitizeProfile(raw ? JSON.parse(raw) : null); }
  catch { return defaultProfile(); }

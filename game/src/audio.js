@@ -1,4 +1,4 @@
-// EMBERLEDGER sound — synthesized WebAudio only, no assets: two tiny
+// EMBERLEDGER sound: synthesized WebAudio, no assets.
 const { max, floor, random } = Math; let ctx = null; let muted = false; let unlocked = false;
 export function unlockAudio() { unlocked = true; ensure(); startMusic(); }
 export function setMuted(m) { muted = m; if (m) stopMusic(); else startMusic(); }
@@ -52,12 +52,23 @@ export const sfx = {
 };
 
 
-// Ambient music: slow D-minor arpeggio + bass root, synthesized like sfx.
+// Music: menu sparse arp+bass; battle adds pulse, fifth, pace.
 export const MUSIC = [146.83, 220, 261.63, 293.66, 349.23, 440, 349.23, 293.66];
-export const musicStep = (i) => i % 8 === 0 ? [73.42, MUSIC[0]] : [MUSIC[i % 8]];
-let musicTimer = null, musicAt = 0;
+export function musicStep(i, scene = 'menu') {
+ const n = MUSIC[i % 8], notes = [n];
+ if (i % 8 === 0) notes.unshift(73.42);
+ if (scene === 'battle') { if (i % 8 === 4) notes.unshift(110);
+  if (i % 2 === 0) notes.push(n * 1.5); }
+ return notes;
+}
+let musicTimer = null, musicAt = 0, musicScene = 'menu';
+export function setMusicScene(scene) { const next = scene === 'battle' ? 'battle' : 'menu';
+ if (next === musicScene) return; musicScene = next;
+ if (musicTimer) { stopMusic(); startMusic(); } }
+export const getMusicScene = () => musicScene;
 function startMusic() { if (musicTimer || muted || !unlocked) return;
- musicTimer = setInterval(() => musicStep(musicAt++).forEach((f, j) =>
-  tone(f, j ? 0.55 : 1.7, j ? 'triangle' : 'sine', j ? 0.026 : 0.04)), 460); }
+ musicTimer = setInterval(() => musicStep(musicAt++, musicScene).forEach((f, j) =>
+  tone(f, f < 120 ? 1.4 : 0.55, f < 120 ? 'sine' : 'triangle', f < 120 ? 0.04 : 0.024)),
+  musicScene === 'battle' ? 360 : 520); }
 function stopMusic() { if (musicTimer) clearInterval(musicTimer); musicTimer = null; }
 export const isMusicPlaying = () => !!musicTimer;

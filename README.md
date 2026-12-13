@@ -12,7 +12,10 @@ new terrain;
 every attack shows hit %, damage, counterattack and a KILL marker before
 you commit. Red dashed arrows forecast every foe attack next phase, and
 corner badges forecast foe specials (ignite, flood, raise, heal) on the
-exact tile — move, wall or flood to break the plan. Undo a move, toggle 1x/2x battle speed,
+exact tile, with a line back to the foe who will cast it — move, wall
+or flood to break the plan. Allies stand on gold ellipses, foes in red
+diamonds, the escort under a triangle, so sides read by shape, not
+colour alone. Battle 1 coaches in the log until your first reshape. Undo a move, toggle 1x/2x battle speed,
 and if a sealed battle stalls for 3 turns the ledger offers a hint and
 surrender instead of a softlock. Beat par with no losses for three stars.
 The campaign atlas scouts each battle before you commit — a route-preview
@@ -47,7 +50,8 @@ Momentum engine) as you pick six. Codex entries for foes carry counters.
 - All 24 unit types are procedural canvas characters (distinct
   silhouettes, weapons, facing, idle/walk animation); terrain is
   textured and animated. Keyboard and mouse, synthesized WebAudio
-  (no assets), reduced-motion respected, fuzz-safe save.
+  (no assets; sparse menu music, layered battle music), reduced-motion
+  respected, fuzz-safe save.
 
 ## Run it
 
@@ -62,7 +66,7 @@ the make.fun dossier from `game/` + `screenshots/`.
 - `game/src/ai.js` — twelve enemy behaviours, enemy phase, intent forecast
 - `game/src/render.js` — board, right info rail, action bar, spec strip, screens
 - `game/src/save.js` — profile, collection accounting, medal awards, draft
-- `game/src/audio.js` — synthesized sound effects + ambient D-minor music loop
+- `game/src/audio.js` — synthesized sfx + layered menu/battle D-minor music
 - `game/src/main.js` — input, screen flow, animation, screenshot staging
 
 MIT licensed. Original code, names and art; no external assets or libraries.
