@@ -147,7 +147,8 @@ export function forecastIntents(state) {
  const attackIntent = (base, unit, foe, extra = {}) => {
   const p = attackPreview(state, unit, foe);
   return { ...base, kind: 'attack', tx: foe.x, ty: foe.y, targetId: foe.id,
-   hit: p.hit, dmg: p.dmg, lethal: p.lethal, ...extra };
+   hit: p.hit, dmg: p.dmg, lethal: p.lethal, ctr: p.counter?.dmg || 0,
+   ctrKill: !!p.counter?.lethal, ...extra };
  };
  for (const unit of aliveUnits(state, 'enemy')) {
   const ai = typeOf(unit).ai, rush = state.battle.objective === 'defend' && unit.typeId === 'raider';
@@ -185,11 +186,13 @@ export function forecastIntents(state) {
     }
    }
   }
-  if (intent?.kind === 'attack') { // damage lands (shield first), so later
-   const t = byId(state, intent.targetId), { hp, shield, alive } = t;
-   undo.push(() => Object.assign(t, { hp, shield, alive })); // foes retarget
-   t.shield = max(0, shield - intent.dmg); // fallen retargeted, chains show
-   t.hp = max(0, hp - max(0, intent.dmg - shield)); if (!t.hp) t.alive = false;
+  if (intent?.kind === 'attack') { // strike + counter land (shield first):
+   const hurtF = (u, d) => { const { hp, shield, alive } = u; // later foes
+    undo.push(() => Object.assign(u, { hp, shield, alive })); // retarget the
+    u.shield = max(0, shield - d); // fallen, walk through counter-kills
+    u.hp = max(0, hp - max(0, d - shield)); if (!u.hp) u.alive = false; };
+   hurtF(byId(state, intent.targetId), intent.dmg);
+   if (intent.ctr) hurtF(unit, intent.ctr);
   }
   if (intent && intent.dx !== undefined) { // foe ends its turn there
    const { x, y } = unit; undo.push(() => { unit.x = x; unit.y = y; });
