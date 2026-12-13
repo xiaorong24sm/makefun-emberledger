@@ -1,9 +1,9 @@
-// EMBERLEDGER shell — input, screen flow and presentation: turns sim
+// EMBERLEDGER shell: input, screens, presentation.
 import { BATTLES, CLASSES, FOES, RELICS, MEDALS, typeById, typeOf } from './data.js';
 import { createBattle, doMove, doAttack, doAbility, doReshape, canAttack, unitAt,
  starsFor, dailyBattle, endlessBattle, reshapeCost, key, aliveUnits, surrender, stalemateHint } from './sim.js'; import { enemySteps } from './ai.js';
 import { loadProfile, storeProfile, applyBattleResult, draftChoices, sanitizeProfile } from './save.js';
-import { render, BOARD, W, H, objectiveLine } from './render.js'; import { sfx, setMuted, unlockAudio } from './audio.js';
+import { render, BOARD, W, H, objectiveLine } from './render.js'; import { sfx, setMuted, unlockAudio, setMusicScene } from './audio.js';
 const { abs, min, max, floor, sign, sin, cos, PI } = Math;
 const canvas = document.getElementById('game'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
 const nowMs = () => performance.now();
@@ -49,19 +49,19 @@ function launchProjectile(att, def) {
   arc: kind === 'arrow' || kind === 'stone' ? 44 : 16,
   kind, color: typeOf(att).color }); sfx.shoot();
 }
-// ---- event presentation: animation, floats, banners, sound ----
+// ---- event presentation ----
 function present(events) {
- for (const ev of events) {
-  if (ev.type === 'move') {
+ for (const ev of events) { const et = ev.type;
+  if (et === 'move') {
    sfx.move(); const unit = unitById(ev.unitId); if (unit && ev.path && ev.path.length && !reducedMotion) {
     const pts = [tilePx(ev.from.x, ev.from.y), ...ev.path.map((pt) => tilePx(pt.x, pt.y))]; G.animOffsets.set(unit.id, { x: 0, y: 0, path: pts,
      dest: tilePx(unit.x, unit.y), born: nowMs(),
      dur: max(140, pts.length * 150 / G.speed) }); faceToward(unit, ev.path[ev.path.length - 1].x);
    }
-  } else if (ev.type === 'hit' || ev.type === 'counter' || ev.type === 'miss') {
+  } else if (et === 'hit' || et === 'counter' || et === 'miss') {
    const att = unitById(ev.attId); const def = unitById(ev.defId);
-   if (ev.type === 'miss') { sfx.miss(); floatAt(ev.x, ev.y, 'MISS ' + ev.hit + '%', '#b8a888', 17); }
-   else if (ev.type === 'counter') {
+   if (et === 'miss') { sfx.miss(); floatAt(ev.x, ev.y, 'MISS ' + ev.hit + '%', '#b8a888', 17); }
+   else if (et === 'counter') {
     sfx.counter(); if (att) floatAt(att.x, att.y, 'COUNTER', '#f2762e', 16);
    } else sfx.hit(); if (att && def) {
     faceToward(att, def.x); const d = abs(att.x - def.x) + abs(att.y - def.y); if (!reducedMotion && d > 1) launchProjectile(att, def);
@@ -71,27 +71,27 @@ function present(events) {
       sx: sign(def.x - att.x) * 20, sy: sign(def.y - att.y) * 20,
       born: nowMs(), dur: 260, lunge: true });
     }
-    if (ev.type !== 'miss') G.flash.set(def.id, nowMs());
+    if (et !== 'miss') G.flash.set(def.id, nowMs());
    }
   }
-  else if (ev.type === 'damage') {
+  else if (et === 'damage') {
    floatAt(ev.x, ev.y, '-' + ev.amount, ev.source === 'fire' ? '#f2762e' : '#ffb3a3',
     ev.amount >= 9 ? 27 : 22); if (ev.amount >= 9) shake(6);
-  } else if (ev.type === 'kill') {
+  } else if (et === 'kill') {
    sfx.kill(); shake(5); floatAt(ev.x, ev.y, 'CROSSED OUT', '#e8b34b', 17); const dead = unitById(ev.unitId);
    if (dead && !reducedMotion) G.deathFx.push({ typeId: dead.typeId, side: dead.side,
     x: ev.x, y: ev.y, born: nowMs(),
     facing: G.facing.get(dead.id) || (dead.side === 'enemy' ? -1 : 1) });
   }
-  else if (ev.type === 'heal') {
+  else if (et === 'heal') {
    sfx.heal(); floatAt(ev.x, ev.y, '+' + ev.amount + ' HP', '#7ec850', 20);
    ringFx(ev.x, ev.y, '#7ec850', 46);
-  } else if (ev.type === 'reshape') {
+  } else if (et === 'reshape') {
    sfx[ev.reshapeId] && sfx[ev.reshapeId](); if (ev.banner) banner(ev.banner, ev.reshapeId === 'flood' ? 'Flooded foes: +40% to be hit, slowed' :
     ev.reshapeId === 'ignite' ? 'Burning tile: 3 damage per turn' : 'Wall blocks movement and sight');
    if (ev.cost) floatAt(ev.x, ev.y, '-' + ev.cost, '#e8b34b', 20);
    if (!reducedMotion) G.tileFx.push({ x: ev.x, y: ev.y, kind: ev.reshapeId, born: nowMs() }); if (ev.reshapeId === 'raise') shake(4);
-  } else if (ev.type === 'ability') {
+  } else if (et === 'ability') {
    if (ev.kind === 'chain') sfx.chain(); else sfx.ability(); if (ev.banner) banner(ev.banner);
    const unit = unitById(ev.unitId); const c = tilePx(ev.x, ev.y); if (!reducedMotion && unit) {
     const a = tilePx(unit.x, unit.y); if (ev.kind === 'chain' || ev.kind === 'pierce') {
@@ -117,11 +117,11 @@ function present(events) {
      G.tileFx.push({ x: ev.x, y: ev.y, kind: ev.kind, born: nowMs() });
     } else ringFx(unit.x, unit.y, typeOf(unit).color, 52, -18);
    }
-  } else if (ev.type === 'momentum') { sfx.momentum(); toast('+' + ev.amount + ' Momentum (' + ev.why + ')', 1600); }
-  else if (ev.type === 'shrine-warning') banner('SHRINE THREATENED',
+  } else if (et === 'momentum') { sfx.momentum(); toast('+' + ev.amount + ' Momentum (' + ev.why + ')', 1600); }
+  else if (et === 'shrine-warning') banner('SHRINE THREATENED',
    ev.count >= 2 ? 'Drive them off NOW or the shrine falls!' : 'Drive the foe off within two turns!', 1800);
-  else if (ev.type === 'stalemate') banner('STALEMATE', stalemateHint(G.battle), 2600);
-  else if (ev.type === 'end') { if (ev.result === 'defeat') shake(7); onBattleEnd(ev.result); }
+  else if (et === 'stalemate') banner('STALEMATE', stalemateHint(G.battle), 2600);
+  else if (et === 'end') { if (ev.result === 'defeat') shake(7); onBattleEnd(ev.result); }
  }
 }
 // ---- battle lifecycle ----
@@ -176,6 +176,7 @@ function tileAction(x, y) {
  }
 }
 function handleAction(action) {
+ G.buttons = []; // stale buttons never fire twice / across screens
  const p = G.profile; if (action === 'menu') { G.screen = 'title'; G.battle = null; G.busy = false; G.queue = []; }
  else if (action === 'help') { if (G.screen === 'help') G.screen = G.backTo || 'title';
   else { G.backTo = G.screen; G.screen = 'help'; } }
@@ -185,7 +186,9 @@ function handleAction(action) {
  else if (action === 'collection') { G.backTo = G.screen; G.screen = 'collection'; }
  else if (action.startsWith('tab:')) G.collectionTab = action.slice(4);
  else if (action.startsWith('battle:')) {
-  const i = Number(action.slice(7)); startBattle(BATTLES[i], i, 'campaign');
+  const i = Number(action.slice(7));
+  if (!BATTLES[i] || (i > 0 && !p.cleared.includes(i - 1) && !p.cleared.includes(i))) return;
+  startBattle(BATTLES[i], i, 'campaign');
  } else if (action.startsWith('squad:')) {
   const id = action.slice(6); if (p.squad.includes(id)) {
    if (p.squad.length > 3) p.squad = p.squad.filter((s) => s !== id);
@@ -204,7 +207,8 @@ function handleAction(action) {
  else if (action.startsWith('draft:')) {
   const id = action.slice(6); if (!p.relics.includes(id)) p.relics.push(id); p.stats.relics = p.relics.length; G.draft = [];
   sfx.draft(); toast('Relic claimed: ' + RELICS.find((r) => r.id === id).name, 3200); save(); G.screen = 'atlas';
- } else if (action.startsWith('reshape:')) {
+ } else if (G.screen !== 'battle' && /^(reshape:|mode:|wait|undo|surrender|endTurn)/.test(action)) return;
+ else if (action.startsWith('reshape:')) {
   G.mode = G.mode === action ? 'move' : action; sfx.select();
  } else if (action.startsWith('mode:')) { G.mode = action.slice(5); sfx.select(); }
  else if (action === 'wait') {
@@ -244,6 +248,7 @@ canvas.addEventListener('pointermove', (ev) => {
   if (btn) G.atlasFocus = Number(btn.action.slice(7));
  }
 }); canvas.addEventListener('pointerdown', (ev) => {
+ if (ev.button > 0) return; // primary button only (right/middle ignored)
  if (ev.isTrusted) unlockAudio(); const pos = canvasPos(ev);
  const btn = [...G.buttons].reverse().find((b) => inBtn(b, pos));
  if (btn) { handleAction(btn.action); return; }
@@ -253,7 +258,7 @@ canvas.addEventListener('pointermove', (ev) => {
 }); document.addEventListener('keydown', (ev) => {
  if (ev.isTrusted) unlockAudio(); const k = ev.key.toLowerCase(); if (k === 'h') { handleAction('help'); return; }
  if (G.screen !== 'battle' || !G.battle) { // keyboard path through every screen
-  if (k === 'escape') handleAction('back');
+  if (k === 'escape' && G.screen !== 'settlement' && G.screen !== 'draft') handleAction('back');
   else if (G.screen === 'draft' && ['1', '2', '3'].includes(k) && G.draft?.[+k - 1])
    handleAction('draft:' + G.draft[+k - 1].id);
   else if (k === 'enter' || k === ' ') {
@@ -289,7 +294,7 @@ canvas.addEventListener('pointermove', (ev) => {
  else if (k === 'x') handleAction('speed');
  else if (k === 'escape') G.mode = 'move';
 });
-// ---- screenshot staging and the frame loop ----
+// ---- shot staging, frame loop ----
 function stageShot(shot) {
  const p = sanitizeProfile({
   cleared: [0,1,2,3,4,5,6,7],
@@ -332,7 +337,7 @@ function stageShot(shot) {
  }
 }
 if (shotMode) stageShot(shotMode);
-function frame(now) {
+function frame(now) { setMusicScene(G.screen === 'battle' ? 'battle' : 'menu');
  if (G.screen === 'battle' && G.busy && G.queue.length && now >= G.nextStepAt) { // Help/Menu pause the phase
   const step = G.queue.shift(); present(step.run()); if (!G.queue.length || (G.battle && G.battle.result)) {
    G.busy = false; G.queue = []; advanceSelection(); if (G.battle && !G.battle.result && G.battle.phase === 'player') {

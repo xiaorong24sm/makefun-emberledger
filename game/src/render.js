@@ -1,28 +1,30 @@
-// EMBERLEDGER renderer — canvas only, reads game state G and registers
+// EMBERLEDGER renderer: canvas, reads G, registers buttons.
 import { GRID_W, GRID_H, TERRAIN, CHAR_TERRAIN, RESHAPES, CLASSES, FOES, BATTLES, RELICS, MEDALS,
 SPEC_LINE, typeById, typeOf } from './data.js'; import { terrainAt, unitAt, moveRange, canAttack, attackPreview, abilityTargets, abilityCost,
 reshapeCost, canReshape, hasLos, dist, aliveUnits, objectiveTiles, byId } from './sim.js';
 import { forecastIntents } from './ai.js'; import { collectionCount, collectionPct, collectionLine } from './save.js'; export const W = 1280, H = 720;
 export const BOARD = { x: 24, y: 52, tile: 74 }; BOARD.w = BOARD.tile * GRID_W; BOARD.h = BOARD.tile * GRID_H;
-const RAIL_X = BOARD.x + BOARD.w + 16; const RAIL_W = W - RAIL_X - 16; const TILE = BOARD.tile, RX = RAIL_X + 16; // rail text x
+const BX = BOARD.x, BY = BOARD.y, RAIL_X = BX + BOARD.w + 16; const RAIL_W = W - RAIL_X - 16; const TILE = BOARD.tile, RX = RAIL_X + 16; // rail text x
 const INK = '#f5ecd7', DIM = '#b8a888', GOLD = '#e8b34b', EMBER = '#f2762e', RED = '#e63b2e',
 BLUE = '#3e9be6', PANEL = '#1c1712', PANEL2 = '#2a2118', LINE = '#4a3a26',
 DARK = '#171209', LILAC = '#d9c2ff', GREEN = '#7ec850', BLUSH = '#ffb3a3'; const OUTLINE = '#0c0804d9'; let C; const { sin, cos, min, max, floor, abs, atan2, sign, PI } = Math;
 const begin = () => C.beginPath(); const move = (x, y) => { begin(); C.moveTo(x, y); };
 const fillPath = () => { C.closePath(); C.fill(); };
 const line = (x, y) => C.lineTo(x, y), fill = () => C.fill(), stroke = () => C.stroke(); // C set by render()
+const save = () => C.save(), restore = () => C.restore(); // C set by render()
+const alpha = (v) => { C.globalAlpha = v; }, dash = (a) => C.setLineDash(a);
+const frect = (...a) => C.fillRect(...a), srect = (...a) => C.strokeRect(...a);
 const bob = (G, time, phase, amp) => G.reducedMotion ? 0 : sin(time / 460 + phase) * amp;
-// Shared draw primitives — every shape in this file is built from these:
-// paint/pen set fill/stroke style, rect/disc/ell fill, ring/seg stroke, poly paths.
+// Shared draw primitives: paint/pen style, rect/disc/ell fill, ring/seg stroke.
 function paint(c) { C.fillStyle = c; }
 function pen(c, w) { C.strokeStyle = c; if (w) C.lineWidth = w; }
-function rect(x, y, w, h, c) { C.fillStyle = c; C.fillRect(x, y, w, h); }
+function rect(x, y, w, h, c) { C.fillStyle = c; frect(x, y, w, h); }
 function arc(x, y, r, a0 = 0, a1 = 7) { begin(); C.arc(x, y, r, a0, a1); }
 function disc(x, y, r) { arc(x, y, r); fill(); }
 function ring(x, y, r) { arc(x, y, r); stroke(); }
 function discRing(x, y, r, col, edge, lw) { paint(col); disc(x, y, r); pen(edge, lw); ring(x, y, r); }
 function outline(w = 1.6) { pen(OUTLINE, w); stroke(); }
-function glow(color, blur, draw) { C.save(); C.shadowColor = color; C.shadowBlur = blur; draw(); C.restore(); }
+function glow(color, blur, draw) { save(); C.shadowColor = color; C.shadowBlur = blur; draw(); restore(); }
 function head(str, x, y, size, color = GOLD) { text(str, x, y, size, color, 'left', 800); }
 function lt(str, x, y, size, color, weight = 700) { text(str, x, y, size, color, 'left', weight); }
 const font = (weight, size) => weight + ' ' + size + 'px Georgia, serif';
@@ -83,8 +85,8 @@ return 'rgb(' + (r | 0) + ',' + (g | 0) + ',' + (b | 0) + ')';
 }
 const shader = (t) => (f) => shade(t.color, f); // per-unit shade ramp
 const hash = (a, b) => { const v = sin(a * 127.1 + b * 311.7) * 43758.5453; return v - floor(v); };
-const tileCenter = (x, y) => ({ x: BOARD.x + x * TILE + TILE / 2,
-y:BOARD.y + y * TILE + TILE / 2 });
+const tc = (x, y) => ({ x: BX + x * TILE + TILE / 2,
+y:BY + y * TILE + TILE / 2 });
 const TERRAIN_COLORS = Object.fromEntries( // 'terrain:#dark #light' checker pairs
  'plain:#453a26,#4e422c forest:#243d27,#2b4a2e high:#5f4e36,#6b583d water:#1b4a6e,#22608c fire:#571f12,#66261a wall:#4c4c55,#585862 ley:#3a2f52,#463a63 gate:#5c4a1e,#6e5824 shrine:#54402a,#63502f exit:#1e4a3a,#25604a'.split(' ')
  .map((p) => { const [k, v] = p.split(':'); return [k, v.split(',')]; }));
@@ -95,16 +97,16 @@ rect(cx - 2, cy + s * 0.55, 4, s * 0.45, '#3a2a18'); for (let i = 0; i < 3; i++)
 }
 paint('#beffaa80'); disc(cx - s * 0.12, cy - s * 0.72, 2.2);
 }
-// ---- terrain tiles (seeded detail, animated water/fire/ley) ----
+// ---- terrain tiles (seeded, animated) ----
 function drawTerrain(t, gx, gy, time) {
-const s = TILE; const x = BOARD.x + gx * s, y = BOARD.y + gy * s; const cx = x + s / 2, cy = y + s / 2;
+const s = TILE; const x = BX + gx * s, y = BY + gy * s; const cx = x + s / 2, cy = y + s / 2;
 const [a, b] = TERRAIN_COLORS[t]; const even = (gx + gy) % 2 === 0; const grad = vgrad(x, y, y + s, even ? b : a, even ? a : b);
 rect(x, y, s, s, grad); for (let i = 0; i < 7; i++) {
  const px = x + 6 + hash(gx * 7 + i, gy * 13) * (s - 12); const py = y + 6 + hash(gx * 3, gy * 11 + i) * (s - 12);
  paint(i % 2 ? '#00000029' : '#fff0c812');
  disc(px, py, 1.6 + hash(i, gx + gy) * 2.2);
 }
-pen('#00000066', 1); C.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1); pen('#fff0c80f');
+pen('#00000066', 1); srect(x + 0.5, y + 0.5, s - 1, s - 1); pen('#fff0c80f');
 seg(x + 1, y + 1.5, x + s - 1, y + 1.5);
 if (t === 'plain' || t === 'ley' || t === 'gate' || t === 'shrine' || t === 'exit') {
  pen(t === 'plain' ? '#8caa5a8c' : '#c8be9659', 1.6); for (let i = 0; i < 3; i++) {
@@ -164,7 +166,7 @@ if (t === 'forest') {
  rect(x + 6, y + 22, s - 22, s - 34, '#5d5d68'); paint(vgrad(x, y + 6, y + 22, '#8b8b96', '#6d6d78')); begin();
  C.moveTo(x + 6, y + 22); line(x + 16, y + 8); line(x + s - 6, y + 8);
  line(x + s - 16, y + 22); fillPath(); pen(OUTLINE, 1.4);
- C.strokeRect(x + 6, y + 22, s - 22, s - 34); pen('#14141aa6', 1.6); for (const fy of [36, 50]) {
+ srect(x + 6, y + 22, s - 22, s - 34); pen('#14141aa6', 1.6); for (const fy of [36, 50]) {
  seg(x + 6, y + fy, x + s - 16, y + fy);
  }
  for (const [vx, vy] of [[22, 22], [40, 36], [22, 50], [40, 22]]) {
@@ -172,11 +174,11 @@ if (t === 'forest') {
  }
  paint('#6ea05a80'); ell(x + 16, y + s - 14, 7, 3.4, 0);
 } else if (t === 'ley') {
- const pulse = 0.55 + 0.3 * sin(time / 420 + gx); C.save(); C.shadowColor = '#b78ef0'; C.shadowBlur = 14 * pulse;
- pen('rgba(183,142,240,' + (0.65 + pulse * 0.35) + ')', 2.6); C.setLineDash([9, 6]); C.lineDashOffset = -time / 60;
- ring(cx, cy, 21); C.setLineDash([]);
+ const pulse = 0.55 + 0.3 * sin(time / 420 + gx); save(); C.shadowColor = '#b78ef0'; C.shadowBlur = 14 * pulse;
+ pen('rgba(183,142,240,' + (0.65 + pulse * 0.35) + ')', 2.6); dash([9, 6]); C.lineDashOffset = -time / 60;
+ ring(cx, cy, 21); dash([]);
  pen('#d9c2ffe6'); ring(cx, cy, 12);
- paint('#e9dcff'); disc(cx, cy, 4.4); C.restore(); for (let i = 0; i < 3; i++) {
+ paint('#e9dcff'); disc(cx, cy, 4.4); restore(); for (let i = 0; i < 3; i++) {
  const ang = time / 700 + i * 2.1; paint('#d9c2ffe6');
  disc(cx + cos(ang) * 21, cy + sin(ang) * 21, 2.2);
  }
@@ -185,11 +187,11 @@ if (t === 'forest') {
 } else if (t === 'gate' || t === 'shrine' || t === 'exit') {
  const col = t === 'exit' ? '#5ad0a0' : GOLD; paint(vgrad(x, y + 8, y + s - 8, t === 'exit' ? '#5ad0a080' : '#e8b34b80', '#140e0626')); begin();
  C.moveTo(cx - 17, cy + 24); line(cx - 17, cy - 8); C.arc(cx, cy - 8, 17, PI, 0);
- line(cx + 17, cy + 24); fillPath(); rect(cx - 24, cy - 10, 9, 34, '#6b5a40'); C.fillRect(cx + 15, cy - 10, 9, 34); rect(cx - 26, cy - 14, 13, 7, '#7d6a4c'); C.fillRect(cx + 13, cy - 14, 13, 7); pen('#7d6a4c', 8);
+ line(cx + 17, cy + 24); fillPath(); rect(cx - 24, cy - 10, 9, 34, '#6b5a40'); frect(cx + 15, cy - 10, 9, 34); rect(cx - 26, cy - 14, 13, 7, '#7d6a4c'); frect(cx + 13, cy - 14, 13, 7); pen('#7d6a4c', 8);
  arc(cx, cy - 8, 20, PI, 0); stroke(); pen(col, 2.4);
- arc(cx, cy - 8, 20, PI, 0); stroke(); const pulse = 0.6 + 0.4 * sin(time / 360 + gx); C.save();
+ arc(cx, cy - 8, 20, PI, 0); stroke(); const pulse = 0.6 + 0.4 * sin(time / 360 + gx); save();
  C.shadowColor = col; C.shadowBlur = 12 * pulse; paint(col);
- disc(cx, cy - 28, 5.5); C.restore(); if (t === 'shrine') {
+ disc(cx, cy - 28, 5.5); restore(); if (t === 'shrine') {
  paint(EMBER); move(cx - 6, cy + 18);
  C.quadraticCurveTo(cx, cy - 2 - pulse * 6, cx + 6, cy + 18); fillPath();
  }
@@ -225,7 +227,7 @@ function drawGlyph(shape, cx, cy, s, color) {
   default: disc(cx,cy,8*u);
  }
 }
-// ---- procedural characters: art table, weapons, heads, bodies ----
+// ---- procedural characters: art, weapons, heads, bodies ----
 // Art table rows: 'id body head weapon extra' per unit type.
 export const UNIT_ART = Object.fromEntries([
  'vanguard armor plume shieldSword cape', 'lancer armor helm spear pennant', 'archer cloak hood bow quiver',
@@ -250,7 +252,7 @@ seg(x0, y0, x1, y1); pen(OUTLINE, 1);
 }
 function drawWeapon(weapon, t, atk, time) {
 const sh = shader(t); const steel = '#cfd6dd', steelD = '#8f979f', wood = '#6e4a26';
-const sway = sin(time / 600) * 1.5; const thrust = atk * 9; C.save(); C.translate(thrust, -atk * 2); switch (weapon) {
+const sway = sin(time / 600) * 1.5; const thrust = atk * 9; save(); C.translate(thrust, -atk * 2); switch (weapon) {
  case 'shieldSword': case 'maceShield': {
  const big = weapon === 'maceShield'; pp([[10, -44], [24, -44], [24, -22], [17, -12], [10, -22]],
   shade(t.color, big ? 0.75 : 1.05)); pp([[13, -41], [21, -41], [21, -24], [17, -17], [13, -24]], sh(0.55), false);
@@ -283,8 +285,8 @@ const sway = sin(time / 600) * 1.5; const thrust = atk * 9; C.save(); C.translat
  case 'staffFlame': case 'staffDrop': case 'staffBolt': case 'staffGem':
  case 'staffWave': case 'crossStaff': {
  lm(14, -14, 16, -62, 3.8, wood); const orbY = -66 + sway * 0.6; if (weapon === 'crossStaff') {
-  rect(13.4, -76, 5.2, 20, GOLD); C.fillRect(8, -70, 16, 5.2);
-  pen(OUTLINE, 1.2); C.strokeRect(13.4, -76, 5.2, 20);
+  rect(13.4, -76, 5.2, 20, GOLD); frect(8, -70, 16, 5.2);
+  pen(OUTLINE, 1.2); srect(13.4, -76, 5.2, 20);
  } else if (weapon === 'staffGem') {
   pp([[16, orbY - 10], [24, orbY], [16, orbY + 11], [8, orbY]], t.color); pp([[16, orbY - 10], [24, orbY], [16, orbY]], sh(1.35), false);
  } else {
@@ -323,9 +325,9 @@ const sway = sin(time / 600) * 1.5; const thrust = atk * 9; C.save(); C.translat
  pp([[18, -62], [26, -60], [24, -47], [20, -46]], steelD, false); break;
  }
  case 'maul': {
- lm(8, -32, 24, -58, 5, wood); C.save(); C.translate(27, -62); C.rotate(0.5); rect(-13, -8, 26, 16, steelD);
- pen(OUTLINE, 1.8); C.strokeRect(-13, -8, 26, 16);
- rect(-13, -8, 26, 5, '#ffffff40'); C.restore(); break;
+ lm(8, -32, 24, -58, 5, wood); save(); C.translate(27, -62); C.rotate(0.5); rect(-13, -8, 26, 16, steelD);
+ pen(OUTLINE, 1.8); srect(-13, -8, 26, 16);
+ rect(-13, -8, 26, 5, '#ffffff40'); restore(); break;
  }
  case 'sling': {
  pen(wood, 2.4);
@@ -351,7 +353,7 @@ const sway = sin(time / 600) * 1.5; const thrust = atk * 9; C.save(); C.translat
  }
  default:break;
 }
-C.restore();
+restore();
 }
 const HOOD = (cy) => [[-11, cy + 11], [-12, cy - 5], [-3, cy - 15], [7, cy - 13], [12, cy - 3],
  [10, cy + 9], [6, cy + 2], [7, cy - 7], [0, cy - 10], [-6, cy - 6], [-6, cy + 4]];
@@ -366,15 +368,15 @@ const sh = shader(t); const skin = side === 'enemy' ? '#c98a6a' : '#eec39a'; con
  return;
 }
 if (head === 'stone') {
- rect(-9, cy - 11, 19, 20, sh(0.85)); pen(OUTLINE, 1.8); C.strokeRect(-9, cy - 11, 19, 20);
- rect(-9, cy - 11, 19, 6, sh(1.15)); C.save(); C.shadowColor = GOLD; C.shadowBlur = 8; rect(2, cy - 3, 6, 3, GOLD); C.fillRect(-7, cy - 3, 5, 3); C.restore();
+ rect(-9, cy - 11, 19, 20, sh(0.85)); pen(OUTLINE, 1.8); srect(-9, cy - 11, 19, 20);
+ rect(-9, cy - 11, 19, 6, sh(1.15)); save(); C.shadowColor = GOLD; C.shadowBlur = 8; rect(2, cy - 3, 6, 3, GOLD); frect(-7, cy - 3, 5, 3); restore();
  rect(-3, cy + 5, 9, 2.6, '#00000080'); return;
 }
 if (head === 'void') {
  pp([[-11, cy + 10], [-11, cy - 4], [0, cy - 15], [12, cy - 4], [12, cy + 10]],
  sh(0.7)); dc(1, cy + 1, 8, '#0d0a18', false);
- C.save(); C.shadowColor = '#b78ef0'; C.shadowBlur = 7; dc(4.6, cy, 1.9, LILAC, false);
- dc(-2.4, cy, 1.7, LILAC, false); C.restore(); return;
+ save(); C.shadowColor = '#b78ef0'; C.shadowBlur = 7; dc(4.6, cy, 1.9, LILAC, false);
+ dc(-2.4, cy, 1.7, LILAC, false); restore(); return;
 }
 dc(1, cy, 9, skin); dc(5.4, cy - 0.6, 1.5, '#241a10', false); // eye toward facing
 if (head === 'bare') {
@@ -393,15 +395,15 @@ if (head === 'bare') {
 } else if (head === 'helm' || head === 'plume' || head === 'tower' || head === 'horns' || head === 'crown') {
  const metal = head === 'crown' ? '#2b2b33' : '#9aa2ab'; paint(metal);
  arc(0, cy - 1, 10, PI * 0.95, PI * 2.05); fill();
- C.fillRect(-10, cy - 3, 20, 4.4); pen(OUTLINE, 1.5);
+ frect(-10, cy - 3, 20, 4.4); pen(OUTLINE, 1.5);
  arc(0, cy - 1, 10, PI * 0.95, PI * 2.05); stroke();
  rect(-2.4, cy - 2, 4.4, 10, shade(metal === '#2b2b33' ? '#4a4a55' : '#c3cad1', 1)); // nose guard
  dc(5.4, cy - 0.6, 1.5, '#241a10', false); if (head === 'plume') {
  pen(t.color, 5); move(9, cy - 9);
  C.quadraticCurveTo(0, cy - 19, -13, cy - 13 + sin(time / 400) * 2); stroke();
  } else if (head === 'tower') {
- paint(metal); for (const bx of [-10, -3.4, 3.4]) C.fillRect(bx, cy - 17, 5.4, 8);
- pen(OUTLINE, 1.2); for (const bx of [-10, -3.4, 3.4]) C.strokeRect(bx, cy - 17, 5.4, 8);
+ paint(metal); for (const bx of [-10, -3.4, 3.4]) frect(bx, cy - 17, 5.4, 8);
+ pen(OUTLINE, 1.2); for (const bx of [-10, -3.4, 3.4]) srect(bx, cy - 17, 5.4, 8);
  } else if (head === 'horns' || head === 'crown') {
  for (const sgn of [-1, 1]) {
   pp([[sgn * 8, cy - 8], [sgn * 19, cy - 16], [sgn * 17, cy - 5], [sgn * 9, cy - 2]],
@@ -418,7 +420,7 @@ if (head === 'bare') {
  arc(0.6, cy - 3.4, 9.2, PI * 1.08, PI * 1.92); stroke(); dc(8.6, cy - 7.6, 2, '#b78ef0', false);
 } else if (head === 'circlet') {
  paint('#8a5a2b'); arc(-0.6, cy - 2.6, 9.4, PI * 0.92, PI * 2.02); fill();
- C.fillRect(-10, cy - 3, 4.6, 13); // hair fall
+ frect(-10, cy - 3, 4.6, 13); // hair fall
  pen(GOLD, 2.8); arc(0.6, cy - 3.6, 9.4, PI * 1.1, PI * 1.9); stroke();
  dc(8.8, cy - 6.6, 2.4, GOLD, false);
 } else if (head === 'feather') {
@@ -428,7 +430,7 @@ if (head === 'bare') {
  C.quadraticCurveTo(-16, cy - 22, -20, cy - 30 + sin(time / 450) * 2); stroke();
 } else if (head === 'cap') {
  paint(sh(0.78)); arc(0.4, cy - 3.4, 9.6, PI * 0.96, PI * 2.04); fill();
- C.fillRect(4, cy - 5.6, 11, 3.6); // brim toward facing
+ frect(4, cy - 5.6, 11, 3.6); // brim toward facing
  pen(OUTLINE, 1.3); arc(0.4, cy - 3.4, 9.6, PI * 0.96, PI * 2.04); stroke();
 } else if (head === 'antlers') {
  pen('#e8dcc0', 3); for (const sgn of [-1, 1]) {
@@ -436,27 +438,33 @@ if (head === 'bare') {
  seg(sgn * 10.4, cy - 17, sgn * 17, cy - 22);
  }
  paint(sh(0.8)); arc(-0.6, cy - 2.6, 9.4, PI * 0.92, PI * 2.02); fill();
- C.fillRect(-10.4, cy - 3, 5, 15); dc(5.4, cy - 0.6, 1.5, '#241a10', false);
+ frect(-10.4, cy - 3, 5, 15); dc(5.4, cy - 0.6, 1.5, '#241a10', false);
 }
 }
-export function drawCharacter(t, cx, baseY, scale, opts = {}) { // draws on C (set by render)
+export function drawCharacter(t, cx, baseY, scale, o = {}) { // draws on C (set by render)
 const art = UNIT_ART[t.id] || { body: 'cloak', head: 'hood', weapon: 'daggers' };
-const side = opts.side || 'player'; const facing = opts.facing || (side === 'enemy' ? -1 : 1);
-const time = opts.time || 0; const bob = opts.bob || 0; const team = side === 'player' ? GOLD : side === 'escort' ? '#5ad0e6' : RED; C.save();
-if (opts.alpha !== undefined) C.globalAlpha = opts.alpha; if (opts.plinth !== false) {
+const { body, head: hd, weapon: wp, extra: ex } = art;
+const side = o.side || 'player'; const facing = o.facing || (side === 'enemy' ? -1 : 1);
+const time = o.time || 0; const bob = o.bob || 0; const team = side === 'player' ? GOLD : side === 'escort' ? '#5ad0e6' : RED; save();
+if (o.alpha !== undefined) alpha(o.alpha); if (o.plinth !== false) {
  paint('#fff2d114'); ell(cx, baseY - 30 * scale, 24 * scale, 35 * scale, 0); // halo vs dark tiles
  paint('#00000073'); ell(cx, baseY + 3 * scale, 25 * scale, 7.5 * scale, 0);
  paint(side === 'enemy' ? '#4a1d12' : side === 'escort' ? '#17414f' : '#4a3510');
  ell(cx, baseY, 24 * scale, 7 * scale, 0);
- pen(opts.ring || team, (opts.selected ? 3.8 : 3) * scale); stroke(); if (opts.selected) {
+ pen(o.ring || team, (o.selected ? 3.8 : 3) * scale); stroke();
+ if (side === 'enemy') { pen(RED, 2.4 * scale); poly([[cx, baseY - 13 * scale],
+  [cx + 29 * scale, baseY], [cx, baseY + 13 * scale], [cx - 29 * scale, baseY]]); stroke(); }
+ else if (side === 'escort') { paint('#5ad0e6'); poly([[cx - 7 * scale, baseY - 15 * scale],
+  [cx + 7 * scale, baseY - 15 * scale], [cx, baseY - 5 * scale]]); fill(); }
+ if (o.selected) {
  const pulse = 0.55 + 0.45 * sin(time / 240); pen('rgba(255,220,130,' + pulse + ')', 2 * scale);
  begin(); C.ellipse(cx, baseY, (28 + pulse * 3) * scale, 9 * scale, 0, 0, 7); stroke();
  }
 }
 C.translate(cx, baseY + bob * scale); C.scale(facing * scale, scale); const sh = shader(t);
-const bulk = art.extra === 'bulky' ? 1.16 : art.extra === 'slim' ? 0.88 : 1;
-const walkSwing = opts.walk !== null && opts.walk !== undefined ? sin(opts.walk) : 0;
-const main = t.color, dark = sh(0.62), light = sh(1.28); if (art.body === 'beast') {
+const bulk = ex === 'bulky' ? 1.16 : ex === 'slim' ? 0.88 : 1;
+const walkSwing = o.walk !== null && o.walk !== undefined ? sin(o.walk) : 0;
+const main = t.color, dark = sh(0.62), light = sh(1.28); if (body === 'beast') {
  const legSwing = walkSwing * 5; for (const [lx, ph] of [[-13, 1], [11, -1]]) {
  lm(lx, -14, lx + legSwing * ph, -1, 5, dark); lm(lx + 5, -14, lx + 5 - legSwing * ph, -1, 5, sh(0.5));
  }
@@ -472,63 +480,63 @@ const main = t.color, dark = sh(0.62), light = sh(1.28); if (art.body === 'beast
  pp([[11, -40], [9, -52], [17, -43]], dark); pp([[19, -42], [21, -53], [25, -42]], dark);
  glow(EMBER, 7, () => dc(20.4, -35, 2, EMBER, false));
  pen(RED, 3.6); arc(12.4, -29, 8.6, 0.5, 2.4); stroke();
-} else if (art.body === 'ghost') {
- const sway = sin(time / 500) * 2; C.globalAlpha *= 0.92; pp([[-14, -44], [14, -44], [16 + sway, -8], [9, -15], [3, -6], [-3, -14],
+} else if (body === 'ghost') {
+ const sway = sin(time / 500) * 2; alpha(C.globalAlpha * 0.92); pp([[-14, -44], [14, -44], [16 + sway, -8], [9, -15], [3, -6], [-3, -14],
  [-9, -6], [-15 + sway, -12]], sh(1.15)); pp([[-14, -44], [0, -44], [-2, -10], [-9, -6], [-15 + sway, -12]],
  sh(0.85), false); lm(11, -38, 19, -36, 6, sh(1.05)); lm(-11, -38, -18, -32, 6, sh(0.95));
- drawWeapon(art.weapon, t, opts.attack || 0, time); drawHead(art.head, t, side, time);
-} else if (art.body === 'stone') {
+ drawWeapon(wp, t, o.attack || 0, time); drawHead(hd, t, side, time);
+} else if (body === 'stone') {
  lm(-8, -16, -9 + walkSwing * 2, -1, 10, dark); lm(8, -16, 9 - walkSwing * 2, -1, 10, sh(0.72));
- rect(-17, -46, 34, 32, main); pen(OUTLINE, 2); C.strokeRect(-17, -46, 34, 32);
+ rect(-17, -46, 34, 32, main); pen(OUTLINE, 2); srect(-17, -46, 34, 32);
  rect(-17, -46, 34, 8, light); rect(-17, -24, 34, 10, dark);
  rect(-3, -46, 6, 32, GOLD); dc(0, -30, 4.6, GOLD); pen('#00000066', 1.6);
  move(-14, -36); line(-7, -29); line(-12, -22); stroke();
  lm(15, -42, 21, -34, 11, sh(0.8)); lm(-15, -42, -20, -30, 11, sh(0.68));
- drawWeapon(art.weapon, t, opts.attack || 0, time); drawHead(art.head, t, side, time);
+ drawWeapon(wp, t, o.attack || 0, time); drawHead(hd, t, side, time);
 } else {
  const cloakCol = side === 'escort' ? '#2e7a8a' : dark;
- if (art.body === 'cloak' || art.extra === 'cape' || art.extra === 'tornCloak' || art.extra === 'fur') {
- const hem = art.extra === 'tornCloak'
+ if (body === 'cloak' || ex === 'cape' || ex === 'tornCloak' || ex === 'fur') {
+ const hem = ex === 'tornCloak'
   ? [[-13, -46], [-19, -6], [-12, -13], [-6, -4], [-2, -12], [3, -44]]
-  : [[-13, -46], [-20, -4], [-8, -2], [0, -44]]; pp(hem, art.extra === 'fur' ? '#5a4030' : cloakCol);
+  : [[-13, -46], [-20, -4], [-8, -2], [0, -44]]; pp(hem, ex === 'fur' ? '#5a4030' : cloakCol);
  pen(team, 2); seg(-19, -6, -8, -3.4);
  }
- if (art.extra === 'pack') {
+ if (ex === 'pack') {
  rect(-19, -44, 10, 17, '#7a5a34');
- pen(OUTLINE, 1.5); C.strokeRect(-19, -44, 10, 17); dc(-14, -35.4, 2.6, GOLD, false);
+ pen(OUTLINE, 1.5); srect(-19, -44, 10, 17); dc(-14, -35.4, 2.6, GOLD, false);
  }
- if (art.extra === 'quiver') {
- C.save(); C.translate(-13, -40); C.rotate(0.35); rect(-3.4, -8, 7, 19, '#6e4a26');
- pen(OUTLINE, 1.3); C.strokeRect(-3.4, -8, 7, 19); for (const qx of [-1.6, 1.6]) {
+ if (ex === 'quiver') {
+ save(); C.translate(-13, -40); C.rotate(0.35); rect(-3.4, -8, 7, 19, '#6e4a26');
+ pen(OUTLINE, 1.3); srect(-3.4, -8, 7, 19); for (const qx of [-1.6, 1.6]) {
   lm(qx, -8, qx, -17, 2, '#cfd6dd'); pp([[qx - 2.6, -17], [qx + 2.6, -17], [qx, -12]], RED, false);
  }
- C.restore();
+ restore();
  }
- if (art.body === 'robe') {
+ if (body === 'robe') {
  pp([[-11 * bulk, -40], [11 * bulk, -40], [15 * bulk, -2], [6, -5], [0, -1.6],
   [-6, -5], [-15 * bulk, -2]], main); pp([[-11 * bulk, -40], [0, -40], [-2, -2], [-15 * bulk, -2]], dark, false);
- pen(art.extra === 'emberTrim' ? EMBER
-  : art.extra === 'waveTrim' ? '#bfe9ff' : GOLD, 2.2);
- seg(-13.6 * bulk, -6, 13.6 * bulk, -6); if (art.extra === 'stones') {
+ pen(ex === 'emberTrim' ? EMBER
+  : ex === 'waveTrim' ? '#bfe9ff' : GOLD, 2.2);
+ seg(-13.6 * bulk, -6, 13.6 * bulk, -6); if (ex === 'stones') {
   for (const [sx, sy] of [[-8, -16], [7, -22], [0, -10]]) dc(sx, sy, 2.8, '#c98a4b', false);
  }
  } else {
- const legCol = art.body === 'armor' ? sh(0.55) : '#4a3a28'; lm(-5.4, -22, -6.4 + walkSwing * 5, -2, 6.4, legCol);
+ const legCol = body === 'armor' ? sh(0.55) : '#4a3a28'; lm(-5.4, -22, -6.4 + walkSwing * 5, -2, 6.4, legCol);
  lm(5.4, -22, 6.4 - walkSwing * 5, -2, 6.4, shade(legCol === '#4a3a28' ? '#5a4630' : t.color, 0.72));
- rect(-10 + walkSwing * 5, -4.4, 9, 4.2, '#2e2114'); C.fillRect(2 - walkSwing * 5, -4.4, 9, 4.2);
+ rect(-10 + walkSwing * 5, -4.4, 9, 4.2, '#2e2114'); frect(2 - walkSwing * 5, -4.4, 9, 4.2);
  }
- if (art.body === 'armor') {
+ if (body === 'armor') {
  pp([[-12 * bulk, -46], [12 * bulk, -46], [10 * bulk, -22], [-10 * bulk, -22]], main);
  pp([[-12 * bulk, -46], [0, -46], [-1, -22], [-10 * bulk, -22]], dark, false); pen('#ffffff59', 2);
  seg(-9 * bulk, -43, 9 * bulk, -43); dc(-12.4 * bulk, -45, 6.4, light); // pauldrons
- dc(12.4 * bulk, -45, 6.4, sh(1.12)); if (art.extra === 'spikes') {
+ dc(12.4 * bulk, -45, 6.4, sh(1.12)); if (ex === 'spikes') {
   for (const sgn of [-1, 1])
   pp([[sgn * 10, -50], [sgn * 19, -58], [sgn * 17, -44]], '#3a3a42');
  }
  rect(-10 * bulk, -26, 20 * bulk, 4.6, '#3a2a18'); dc(0, -23.6, 2.8, GOLD, false);
  pp([[-10 * bulk, -22], [-1, -22], [-3, -13], [-9 * bulk, -14]], dark);
  pp([[1, -22], [10 * bulk, -22], [9 * bulk, -14], [3, -13]], sh(0.75));
- } else if (art.body === 'robe') {
+ } else if (body === 'robe') {
  pp([[-11 * bulk, -46], [11 * bulk, -46], [11 * bulk, -36], [-11 * bulk, -36]], light); pen(GOLD, 2.4);
  move(-8, -46); line(0, -38); line(8, -46); stroke();
  rect(-11 * bulk, -38.4, 22 * bulk, 4, '#3a2a18'); dc(0, -36.4, 2.8, GOLD, false);
@@ -536,31 +544,31 @@ const main = t.color, dark = sh(0.62), light = sh(1.28); if (art.body === 'beast
  pp([[-11 * bulk, -46], [11 * bulk, -46], [9 * bulk, -21], [-9 * bulk, -21]], main);
  pp([[-11 * bulk, -46], [0, -46], [-1, -21], [-9 * bulk, -21]], dark, false); pen('#3a2a18', 4.4);
  seg(-9 * bulk, -44, 8 * bulk, -27);
- rect(-9.4 * bulk, -25.4, 18.8 * bulk, 4.4, '#3a2a18'); dc(0, -23.2, 2.7, GOLD, false); if (art.extra === 'fur') {
+ rect(-9.4 * bulk, -25.4, 18.8 * bulk, 4.4, '#3a2a18'); dc(0, -23.2, 2.7, GOLD, false); if (ex === 'fur') {
   paint('#6e5138'); ell(0, -45, 13, 6, 0);
   outline(1.4);
  }
  }
- const sleeve = art.body === 'robe' ? dark : sh(0.8); lm(-10.4 * bulk, -43, -14 - walkSwing * 3, -29, 6, sleeve);
- dc(-14 - walkSwing * 3, -28, 3.2, '#eec39a'); lm(10.4 * bulk, -43, 14 + (opts.attack || 0) * 5, -35, 6, sh(0.9));
- dc(14 + (opts.attack || 0) * 5, -34.4, 3.2, '#eec39a'); if (side === 'escort') {
- C.save(); C.translate(-13, -30); C.rotate(-0.16); rect(-6, -8, 13, 16, '#7a2e1e');
- pen(GOLD, 1.8); C.strokeRect(-6, -8, 13, 16); rect(-1.4, -8, 2.8, 16, GOLD); C.restore();
+ const sleeve = body === 'robe' ? dark : sh(0.8); lm(-10.4 * bulk, -43, -14 - walkSwing * 3, -29, 6, sleeve);
+ dc(-14 - walkSwing * 3, -28, 3.2, '#eec39a'); lm(10.4 * bulk, -43, 14 + (o.attack || 0) * 5, -35, 6, sh(0.9));
+ dc(14 + (o.attack || 0) * 5, -34.4, 3.2, '#eec39a'); if (side === 'escort') {
+ save(); C.translate(-13, -30); C.rotate(-0.16); rect(-6, -8, 13, 16, '#7a2e1e');
+ pen(GOLD, 1.8); srect(-6, -8, 13, 16); rect(-1.4, -8, 2.8, 16, GOLD); restore();
  }
- drawWeapon(art.weapon, t, opts.attack || 0, time); drawHead(art.head, t, side, time); if (art.extra === 'halo') {
+ drawWeapon(wp, t, o.attack || 0, time); drawHead(hd, t, side, time); if (ex === 'halo') {
  pen('rgba(255,230,160,' + (0.65 + 0.3 * sin(time / 420)) + ')', 2.6);
  begin(); C.ellipse(0.6, -66 + sin(time / 500) * 1.6, 9.4, 3.4, 0, 0, 7); stroke();
  }
 }
-C.restore(); if (opts.flash > 0) {
- C.save(); C.globalAlpha = min(0.75, opts.flash); paint('#ffffff');
- ell(cx, baseY - 30 * scale, 19 * scale, 32 * scale, 0); C.restore();
+restore(); if (o.flash > 0) {
+ save(); alpha(min(0.75, o.flash)); paint('#ffffff');
+ ell(cx, baseY - 30 * scale, 19 * scale, 32 * scale, 0); restore();
 }
-if (opts.dim) {
- C.save(); paint('#0a08056b');
- ell(cx, baseY - 28 * scale, 21 * scale, 33 * scale, 0); C.restore();
+if (o.dim) {
+ save(); paint('#0a08056b');
+ ell(cx, baseY - 28 * scale, 21 * scale, 33 * scale, 0); restore();
 }
-if (opts.badge !== false) {
+if (o.badge !== false) {
  const bx = cx + 21 * scale, by = baseY - 3 * scale; dc(bx, by, 9.4 * scale, DARK);
  pen(team, 1.8 * scale); ring(bx, by, 9.4 * scale);
  drawGlyph(t.shape, bx, by, 13.4 * scale, t.color);
@@ -569,7 +577,7 @@ if (opts.badge !== false) {
 // ---- units on the board, overlays, price chips ----
 function drawUnit(G, unit, time) {
 const t = typeOf(unit); const off = G.animOffsets.get(unit.id) || { x: 0, y: 0 };
-const c = tileCenter(unit.x, unit.y); const cx = c.x + off.x, baseY = c.y + 26 + off.y; const moving = G.animOffsets.has(unit.id) && off.path;
+const c = tc(unit.x, unit.y); const cx = c.x + off.x, baseY = c.y + 26 + off.y; const moving = G.animOffsets.has(unit.id) && off.path;
 const bob = G.reducedMotion ? 0 : moving ? -abs(sin(time / 90 + unit.id)) * 3
  : sin(time / 460 + unit.id * 1.7) * 1.7; const flashAt = G.flash && G.flash.get(unit.id);
 const flash = flashAt && time - flashAt < 240 ? 0.75 * (1 - (time - flashAt) / 240) : 0;
@@ -602,14 +610,14 @@ rrBox(cx - w / 2, cy - size * 0.82, w, size * 1.64, 7, '#100b06eb', color, 1.8);
 ctext(label, cx, cy + 0.5, size, color); return w;
 }
 function tileRect(x, y, fill, stroke, lw = 2) {
-const px = BOARD.x + x * TILE, py = BOARD.y + y * TILE;
+const px = BX + x * TILE, py = BY + y * TILE;
 if (fill) { rect(px + 2.5, py + 2.5, TILE - 5, TILE - 5, fill); }
 if (stroke) {
- pen(stroke, lw); C.strokeRect(px + 2.5, py + 2.5, TILE - 5, TILE - 5);
+ pen(stroke, lw); srect(px + 2.5, py + 2.5, TILE - 5, TILE - 5);
 }
 }
 function cornerBrackets(x, y, color, inset = 1.5, len = 15) {
-const px = BOARD.x + x * TILE + inset, py = BOARD.y + y * TILE + inset;
+const px = BX + x * TILE + inset, py = BY + y * TILE + inset;
 const s = TILE - inset * 2; pen(color, 3.2);
 for (const [sx, sy, dx, dy] of [[0, 0, 1, 1], [1, 0, -1, 1], [0, 1, 1, -1], [1, 1, -1, -1]]) {
  move(px + sx * s + dx * len, py + sy * s); line(px + sx * s, py + sy * s);
@@ -632,12 +640,12 @@ function drawOverlays(G, selected, time) {
 const state = G.battle; const hover = G.hoverTile; const active = state.phase === 'player' && !G.busy && !state.result;
  const objKind = { seize: 'gate', defend: 'shrine', escort: 'exit' }[state.battle.objective];
  if (objKind && !state.result) for (const t of objectiveTiles(state, objKind)) {
-  const c = tileCenter(t.x, t.y), pulse = G.reducedMotion ? 0.5 : 0.5 + 0.5 * sin(time / 320);
-  C.save(); C.globalAlpha = 0.55 + pulse * 0.45;
+  const c = tc(t.x, t.y), pulse = G.reducedMotion ? 0.5 : 0.5 + 0.5 * sin(time / 320);
+  save(); alpha(0.55 + pulse * 0.45);
   cornerBrackets(t.x, t.y, GOLD, 3, 13); pen(GOLD, 3);
   ring(c.x, c.y, 22 + pulse * 4); paint(GOLD);
   poly([[c.x - 9, c.y - 33], [c.x + 9, c.y - 33], [c.x, c.y - 21]]); fill();
-  outline(1.4); C.restore(); }
+  outline(1.4); restore(); }
 if (selected && selected.side === 'player' && active && selected.ap >= 1) {
  if (G.mode === 'move' || G.mode === 'attack') {
  for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++) {
@@ -648,7 +656,7 @@ if (selected && selected.side === 'player' && active && selected.ap >= 1) {
  if (G.mode === 'move') {
   for (const tile of moveRange(state, selected).values()) {
   const isHover = hoverRect(tile.x, tile.y, hover, '#3e9be657', '#3e9be68c', '#78bef580', '#bfe2ff');
-  const c = tileCenter(tile.x, tile.y); paint('#dcf2ffe6'); disc(c.x, c.y + 24, 3.6);
+  const c = tc(tile.x, tile.y); paint('#dcf2ffe6'); disc(c.x, c.y + 24, 3.6);
   if (isHover) chip(c.x, c.y - 34, 'MOVE ' + tile.cost, '#bfe2ff', 12.5);
   }
  }
@@ -660,7 +668,7 @@ if (selected && selected.side === 'player' && active && selected.ap >= 1) {
  const ab = typeOf(selected).ability; for (const tile of abilityTargets(state, selected)) {
   const isHover = hoverRect(tile.x, tile.y, hover, '#b78ef052', '#b78ef08c', '#b78ef099', '#e9dcff');
   if (isHover && ab) {
-  const c = tileCenter(tile.x, tile.y); chip(c.x, c.y - 34, ab.name.toUpperCase() + '  -' + abilityCost(state, selected),
+  const c = tc(tile.x, tile.y); chip(c.x, c.y - 34, ab.name.toUpperCase() + '  -' + abilityCost(state, selected),
    LILAC, 12.5);
   }
  }
@@ -674,17 +682,17 @@ if (G.mode.startsWith('reshape:') && active) {
   isHover ? GOLD : '#e8b34b66', isHover ? 3 : 1.4); if (!isHover) cornerBrackets(x, y, '#e8b34ba6', 5, 10);
  }
  if (hover && hover.x >= 0 && hover.x < GRID_W && hover.y >= 0 && hover.y < GRID_H) {
- const c = tileCenter(hover.x, hover.y); if (canReshape(state, rid, hover.x, hover.y)) {
+ const c = tc(hover.x, hover.y); if (canReshape(state, rid, hover.x, hover.y)) {
   chip(c.x, c.y - 34, reshape.name + '  -' + reshapeCost(state, rid) + ' MOMENTUM', GOLD, 14);
-  C.save(); C.globalAlpha = 0.85; const ghost = rid === 'raise' ? 'wall' : rid === 'flood' ? 'water' : 'fire';
-  C.translate(c.x, c.y + 8); C.scale(0.62, 0.62); C.translate(-c.x, -c.y); drawTerrainGhost(ghost, hover.x, hover.y, time); C.restore();
+  save(); alpha(0.85); const ghost = rid === 'raise' ? 'wall' : rid === 'flood' ? 'water' : 'fire';
+  C.translate(c.x, c.y + 8); C.scale(0.62, 0.62); C.translate(-c.x, -c.y); drawTerrainGhost(ghost, hover.x, hover.y, time); restore();
  } else if (!unitAt(state, hover.x, hover.y)) {
   chip(c.x, c.y - 34, 'CANNOT ' + reshape.name + ' HERE', BLUSH, 12);
  }
  }
 }
 if (G.stagedChip) {
- const c = tileCenter(G.stagedChip.x, G.stagedChip.y); chip(c.x, c.y + 30, G.stagedChip.text, GOLD, 13.5);
+ const c = tc(G.stagedChip.x, G.stagedChip.y); chip(c.x, c.y + 30, G.stagedChip.text, GOLD, 13.5);
 }
 if (selected) cornerBrackets(selected.x, selected.y, GOLD, 1.5, 16); const cursor = G.cursor || hover;
 if (cursor && cursor.x >= 0 && cursor.x < GRID_W && cursor.y >= 0 && cursor.y < GRID_H &&
@@ -693,43 +701,42 @@ if (cursor && cursor.x >= 0 && cursor.x < GRID_W && cursor.y >= 0 && cursor.y < 
 }
 }
 function drawTerrainGhost(t, gx, gy, time) {
-C.save(); begin(); C.rect(BOARD.x + gx * TILE + 3, BOARD.y + gy * TILE + 3,
- TILE - 6, TILE - 6); C.clip(); drawTerrain(t, gx, gy, time); C.restore();
+save(); begin(); C.rect(BX + gx * TILE + 3, BY + gy * TILE + 3,
+ TILE - 6, TILE - 6); C.clip(); drawTerrain(t, gx, gy, time); restore();
 }
 function drawTargetPreview(G, selected, time) {
  const state=G.battle, hover=G.hoverTile; if(!selected || selected.side!=='player' || state.phase!=='player' || G.busy || state.result) return;
  if(selected.ap<1 || (G.mode!=='move' && G.mode!=='attack')) return; for(const foe of state.units){
   if(!foe.alive || foe.side!=='enemy' || !canAttack(state,selected,foe)) continue; const isHover=hover && hover.x===foe.x && hover.y===foe.y;
   if(G.mode==='attack' || isHover){
-   const p=attackPreview(state,selected,foe), c=tileCenter(foe.x,foe.y); chip(c.x,c.y-52,p.hit+'% · '+p.dmg+' DMG'+(p.lethal?' · KILL +2':'')+
+   const p=attackPreview(state,selected,foe), c=tc(foe.x,foe.y); chip(c.x,c.y-52,p.hit+'% · '+p.dmg+' DMG'+(p.lethal?' · KILL +2':'')+
     (p.counter?' · CTR '+p.counter.dmg:''),p.lethal?GOLD:BLUSH,13);
   }
  }
  const hoverFoe=hover?unitAt(state,hover.x,hover.y):null;
  if(hoverFoe && hoverFoe.side==='enemy' && canAttack(state,selected,hoverFoe))
-  curvedArrow(G,tileCenter(selected.x,selected.y),tileCenter(hoverFoe.x,hoverFoe.y),GOLD,3.6,1,time);
+  curvedArrow(G,tc(selected.x,selected.y),tc(hoverFoe.x,hoverFoe.y),GOLD,3.6,1,time);
 }
-function curvedArrow(G,a,b,col,w,alpha,time){ // dashed telegraph arrow, tile center to tile center
- const mx=(a.x+b.x)/2, my=min(a.y,b.y)-56-abs(b.x-a.x)*0.1; C.save(); C.globalAlpha=alpha;
- pen(col,w); C.lineCap='round'; C.setLineDash([8,6]); C.lineDashOffset=G.reducedMotion?0:-time/36;
- C.shadowColor=col; C.shadowBlur=alpha>0.9?8:0; move(a.x,a.y-46);
- C.quadraticCurveTo(mx,my,b.x,b.y-46); stroke(); C.setLineDash([]);
+function curvedArrow(G,a,b,col,w,al,time){ // dashed telegraph arrow, tile center to tile center
+ const mx=(a.x+b.x)/2, my=min(a.y,b.y)-56-abs(b.x-a.x)*0.1; save(); alpha(al);
+ pen(col,w); C.lineCap='round'; dash([8,6]); C.lineDashOffset=G.reducedMotion?0:-time/36;
+ C.shadowColor=col; C.shadowBlur=al>0.9?8:0; move(a.x,a.y-46);
+ C.quadraticCurveTo(mx,my,b.x,b.y-46); stroke(); dash([]);
  const ang=atan2(b.y-46-my,b.x-mx); paint(col);
  poly([[b.x,b.y-44],[b.x-cos(ang-0.45)*16,b.y-44-sin(ang-0.45)*16],
-  [b.x-cos(ang+0.45)*16,b.y-44-sin(ang+0.45)*16]]); fill(); C.restore();
+  [b.x-cos(ang+0.45)*16,b.y-44-sin(ang+0.45)*16]]); fill(); restore();
 }
-// Special intent badge: glyph + colour per kind, parked in a tile corner
-// (kind picks the corner, so two specials on one tile never overlap).
+// Special badge: kind picks its tile corner, so two never overlap.
 const SPECIAL_ICON = { ignite: ['flame', EMBER, 25, -25], flood: ['drop', BLUE, -25, -25],
  raise: ['tower', '#cfd6dd', 25, 25], heal: ['cross', GREEN, -25, 25] };
 const SPECIAL_LABEL = { ignite: 'IGNITE!', flood: 'FLOOD!', raise: 'RAISE WALL', heal: 'HEAL +8' };
 function specialBadge(special, focus, ringTile = true) {
  const [shape, color, dx, dy] = SPECIAL_ICON[special.kind];
- const c = tileCenter(special.tx, special.ty), x = c.x + dx, y = c.y + dy;
- C.save(); if (!focus) C.globalAlpha = 0.85;
- if (ringTile) { pen(color, 2); C.setLineDash([5, 4]); ring(c.x, c.y, 30); C.setLineDash([]); }
+ const c = tc(special.tx, special.ty), x = c.x + dx, y = c.y + dy;
+ save(); if (!focus) alpha(0.85);
+ if (ringTile) { pen(color, 2); dash([5, 4]); ring(c.x, c.y, 30); dash([]); }
  discRing(x, y, 13, '#120c06f2', color, 2.2);
- drawGlyph(shape, x, y, 17, color); C.restore();
+ drawGlyph(shape, x, y, 17, color); restore();
  if (focus) chip(c.x, c.y - 52, SPECIAL_LABEL[special.kind], color, 12.5);
 }
 function drawIntents(G, time) { // telegraphed foe attacks + specials + shrine rush
@@ -741,46 +748,49 @@ function drawIntents(G, time) { // telegraphed foe attacks + specials + shrine r
   const focus = it.unitId === hoverId || it.unitId === G.selectedId;
   if (it.special) {
    const k = it.special.tx + ',' + it.special.ty;
+   const [glyph, col, dx, dy] = SPECIAL_ICON[it.special.kind];
+   const fc = tc(foe.x, foe.y), bc = tc(it.special.tx, it.special.ty);
+   save(); alpha(focus ? 0.95 : 0.45); pen(col, focus ? 2.6 : 1.8);
+   dash(focus ? [] : [4, 5]); seg(fc.x, fc.y - 34, bc.x + dx, bc.y + dy); restore();
    specialBadge(it.special, focus, !ringed.has(k)); ringed.add(k);
   }
   if (it.kind !== 'attack' && it.kind !== 'shrine' && !focus) continue;
-  const b = tileCenter(it.tx, it.ty);
-  curvedArrow(G, tileCenter(foe.x, foe.y), b, it.kind === 'shrine' ? GOLD : RED,
+  const b = tc(it.tx, it.ty);
+  curvedArrow(G, tc(foe.x, foe.y), b, it.kind === 'shrine' ? GOLD : RED,
    focus ? 3.4 : 2.2, focus ? 0.95 : 0.4, time);
-  // Intent chip sits a full chip-height above the attack-preview chip
-  // (target tile -52) so the two never touch on neighbouring tiles.
+  // Intent chip above the preview chip (-52): never touches it.
   if (focus || it.lethal) chip(b.x, b.y - 84, it.kind === 'shrine' ? 'SHRINE!' :
    '!' + (it.lethal ? ' LETHAL ' : ' ~') + it.dmg + ' DMG', it.lethal ? GOLD : BLUSH, 12.5);
  }
 }
-// ---- battle effects: tile flips, deaths, projectiles, slashes, rings ----
+// ---- battle effects: flips, deaths, projectiles, rings ----
 const ageOf = (fx, dur, time) => (time - fx.born) / dur; // 0..1 over the effect
 function drawFx(G, time) {
 for (const fx of G.tileFx || []) {
- const age = ageOf(fx, 620, time); if (age < 0 || age > 1) continue; const c = tileCenter(fx.x, fx.y);
- const col = fx.kind === 'flood' ? '#7cc4ee' : fx.kind === 'ignite' ? EMBER : '#cfd6dd'; C.save();
- C.globalAlpha = 1 - age; paint(col); const flip = abs(cos(age * PI));
- C.fillRect(c.x - 34 * flip, c.y - 34, 68 * flip, 68); C.globalAlpha = (1 - age) * 0.9; pen(col, 3.4);
+ const age = ageOf(fx, 620, time); if (age < 0 || age > 1) continue; const c = tc(fx.x, fx.y);
+ const col = fx.kind === 'flood' ? '#7cc4ee' : fx.kind === 'ignite' ? EMBER : '#cfd6dd'; save();
+ alpha(1 - age); paint(col); const flip = abs(cos(age * PI));
+ frect(c.x - 34 * flip, c.y - 34, 68 * flip, 68); alpha((1 - age) * 0.9); pen(col, 3.4);
  ring(c.x, c.y, 14 + age * 52); for (let i = 0; i < 7; i++) {
  const a = i / 7 * PI * 2 + fx.x; paint(col); disc(c.x + cos(a) * (10 + age * 40), c.y + sin(a) * (10 + age * 40) - age * 18,
   2.6);
  }
- C.restore();
+ restore();
 }
 for (const fx of G.deathFx || []) {
- const age = ageOf(fx, 780, time); if (age < 0 || age > 1) continue; const c = tileCenter(fx.x, fx.y);
+ const age = ageOf(fx, 780, time); if (age < 0 || age > 1) continue; const c = tc(fx.x, fx.y);
  drawCharacter(typeOf(fx), c.x, c.y + 26 - age * 14, 0.98, {
- side:fx.side, time, facing: fx.facing, alpha: (1 - age) * 0.9, plinth: false, badge: false }); C.save(); for (let i = 0; i < 9; i++) {
+ side:fx.side, time, facing: fx.facing, alpha: (1 - age) * 0.9, plinth: false, badge: false }); save(); for (let i = 0; i < 9; i++) {
  const px = c.x + (hash(i, fx.x * 3) - 0.5) * 52; const py = c.y + 20 - age * (46 + hash(fx.y, i) * 40);
- C.globalAlpha = 1 - age; paint(i % 3 ? EMBER : GOLD); disc(px, py, 2.4);
+ alpha(1 - age); paint(i % 3 ? EMBER : GOLD); disc(px, py, 2.4);
  }
- C.restore();
+ restore();
 }
 for (const p of G.projectiles || []) {
  const age = ageOf(p, p.dur, time); if (age < 0 || age > 1) continue; const x = p.x0 + (p.x1 - p.x0) * age;
  const y = p.y0 + (p.y1 - p.y0) * age - sin(age * PI) * p.arc;
  const ang = atan2((p.y1 - p.y0) - cos(age * PI) * p.arc * PI / max(1, abs(p.x1 - p.x0)) * sign(p.x1 - p.x0 || 1), p.x1 - p.x0);
- C.save(); C.translate(x, y); if (p.kind === 'arrow' || p.kind === 'bolt') {
+ save(); C.translate(x, y); if (p.kind === 'arrow' || p.kind === 'bolt') {
  C.rotate(ang); pen('#e8dcc0', 2.6);
  seg(-13, 0, 9, 0); paint('#cfd6dd');
  poly([[9, -3.4], [16, 0], [9, 3.4]]); fill(); paint(p.color);
@@ -789,49 +799,62 @@ for (const p of G.projectiles || []) {
  dc(0, 0, 5, '#9a8f7a');
  } else {
  C.shadowColor = p.color; C.shadowBlur = 14; dc(0, 0, p.kind === 'flame' ? 7.4 : 6, p.color, false);
- dc(-2, -2, 2.4, '#ffffffe6', false); C.globalAlpha = 0.4; dc(-(p.x1 - p.x0) * 0.03, 2, 4.4, p.color, false);
+ dc(-2, -2, 2.4, '#ffffffe6', false); alpha(0.4); dc(-(p.x1 - p.x0) * 0.03, 2, 4.4, p.color, false);
  }
- C.restore();
+ restore();
 }
 for (const s of G.slashes || []) {
- const age = ageOf(s, 300, time); if (age < 0 || age > 1) continue; C.save(); C.globalAlpha = 1 - age;
+ const age = ageOf(s, 300, time); if (age < 0 || age > 1) continue; save(); alpha(1 - age);
  pen(s.color, 5 - age * 2.4); C.shadowColor = s.color; C.shadowBlur = 9; begin();
  C.arc(s.x, s.y, 30, s.dir > 0 ? -1.9 + age * 2.2 : PI + 1.9 - age * 2.2,
- s.dir > 0 ? -0.7 + age * 2.2 : PI + 0.7 - age * 2.2, s.dir < 0); stroke(); C.restore();
+ s.dir > 0 ? -0.7 + age * 2.2 : PI + 0.7 - age * 2.2, s.dir < 0); stroke(); restore();
 }
 for (const b of G.bolts || []) {
- const age = ageOf(b, 340, time); if (age < 0 || age > 1) continue; C.save(); C.globalAlpha = 1 - age;
+ const age = ageOf(b, 340, time); if (age < 0 || age > 1) continue; save(); alpha(1 - age);
  pen(b.color, 3.2); C.shadowColor = b.color; C.shadowBlur = 12; begin();
  b.pts.forEach((pt, i) => i ? line(pt.x, pt.y) : C.moveTo(pt.x, pt.y)); stroke();
- pen('#ffffffd9', 1.3); stroke(); C.restore();
+ pen('#ffffffd9', 1.3); stroke(); restore();
 }
 for (const r of G.rings || []) {
- const age = ageOf(r, 560, time); if (age < 0 || age > 1) continue; C.save(); C.globalAlpha = (1 - age) * 0.9;
+ const age = ageOf(r, 560, time); if (age < 0 || age > 1) continue; save(); alpha((1 - age) * 0.9);
  pen(r.color, 4 - age * 2); ring(r.x, r.y, 12 + age * r.maxR);
- ring(r.x, r.y, 6 + age * r.maxR * 0.62); C.restore();
+ ring(r.x, r.y, 6 + age * r.maxR * 0.62); restore();
 }
 }
-// ---- battle screen: board, units, intents, rail, action bar ----
+// ---- battle screen ----
 function drawBattle(G, time) {
-const state = G.battle; topBar(G, state.battle.name); C.save(); if (G.shakeUntil && time < G.shakeUntil && !G.reducedMotion) {
+const state = G.battle; topBar(G, state.battle.name); save(); if (G.shakeUntil && time < G.shakeUntil && !G.reducedMotion) {
  const left = (G.shakeUntil - time) / 320; const mag = (G.shakeMag || 5) * left;
  C.translate(sin(time / 17) * mag, cos(time / 23) * mag * 0.7);
 }
-rrBox(BOARD.x - 6, BOARD.y - 6, BOARD.w + 12, BOARD.h + 12, 12, '#120e09', LINE, 2); for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++)
+rrBox(BX - 6, BY - 6, BOARD.w + 12, BOARD.h + 12, 12, '#120e09', LINE, 2); for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++)
  drawTerrain(terrainAt(state, x, y), x, y, time); for (let x = 0; x < GRID_W; x++)
- ctext('ABCDEFGHJK'[x], BOARD.x + x * TILE + 10, BOARD.y + 11, 10, '#f5ecd773', 700);
+ ctext('ABCDEFGHJK'[x], BX + x * TILE + 10, BY + 11, 10, '#f5ecd773', 700);
 for (let y = 0; y < GRID_H; y++)
- ctext((y + 1) + '', BOARD.x + 9, BOARD.y + y * TILE + TILE - 9, 10, '#f5ecd773', 700);
+ ctext((y + 1) + '', BX + 9, BY + y * TILE + TILE - 9, 10, '#f5ecd773', 700);
 const selected = state.units.find((u) => u.id === G.selectedId && u.alive); drawOverlays(G, selected, time);
 const units = aliveUnits(state).sort((a, b) => a.y - b.y);
 for (const unit of units) drawUnit(G, unit, time); drawIntents(G, time);
 drawTargetPreview(G, selected, time); drawFx(G, time);
-drawBannerAndFloats(G, time); C.restore(); drawRail(G, selected, time);
+drawBannerAndFloats(G, time); restore(); drawRail(G, selected, time);
 drawActionBar(G, selected); if (G.screen === 'settlement') drawSettlement(G);
 }
-// ---- info rail: Momentum, selected unit, preview/intent, log ----
+// First-battle coaching from live state.
+export function tutorialHint(state, battleIndex) {
+ if (battleIndex !== 0 || !state || state.result || state.phase !== 'player') return '';
+ const allies = aliveUnits(state, 'player');
+ if (allies.length && allies.every((u) => u.ap === 0))
+  return 'Hint: every ally has acted — END TURN (bottom right).';
+ if (state.turn === 1 && state.reshapesThisTurn === 0 &&
+  allies.every((u) => u.ap === 2))
+  return 'Hint: blue tiles = move (1 AP). Hover a foe to preview hit and damage before you commit.';
+ if (state.reshapesThisTurn === 0 && state.momentum >= 2 && state.turn <= 2)
+  return 'Hint: spend Momentum below — IGNITE -2, FLOOD / RAISE -3 redraw the field. Red arrows forecast foe attacks; wall or flood to break them.';
+ return '';
+}
+// ---- info rail: Momentum, unit, preview/intent, log ----
 function drawRail(G, selected, time) {
-const state = G.battle, p = G.profile; let y = BOARD.y; panel(RAIL_X, y, RAIL_W, 108);
+const state = G.battle, p = G.profile; let y = BY; panel(RAIL_X, y, RAIL_W, 108);
 head('MOMENTUM', RX, y + 20, 14, DIM); for (let i = 0; i < state.cap; i++) {
  paint(i < state.momentum ? GOLD : '#3a2f1e'); disc(RAIL_X + 24 + i * 26, y + 48, 10);
  if (i < state.momentum) { paint('#7a4a1a'); disc(RAIL_X + 24 + i * 26, y + 48, 4.5); }
@@ -842,9 +865,9 @@ text('Turn ' + state.turn + ' · Par ' + state.battle.par +
  RX, y + 78, 15, state.turn <= state.battle.par ? GREEN : EMBER, 'left', 700);
 text(objectiveLine(state), RX, y + 97, 14.5, INK, 'left', 600); y += 118; panel(RAIL_X, y, RAIL_W, 178); if (selected) {
  const t = typeOf(selected); rrBox(RAIL_X + 12, y + 12, 86, 118, 9, '#241a10');
- pen(LINE, 1.4); stroke(); C.save();
+ pen(LINE, 1.4); stroke(); save();
  rr(RAIL_X + 12, y + 12, 86, 118, 9); C.clip(); drawCharacter(t, RAIL_X + 55, y + 122, 1.28, {
- side:selected.side, time, facing: 1,  bob:bob(G, time, selected.id, 1.6) }); C.restore();
+ side:selected.side, time, facing: 1,  bob:bob(G, time, selected.id, 1.6) }); restore();
  text(t.name + (selected.side === 'enemy' ? ' (foe)' : selected.side === 'escort' ? ' (escort)' : ''),
  RAIL_X + 112, y + 30, 21, INK, 'left', 800);
  text('HP ' + selected.hp + '/' + selected.maxHp + ' · ATK ' + selected.atk + ' · DEF ' + selected.def,
@@ -903,19 +926,21 @@ if (selected && hoverFoe && hoverFoe.side === 'enemy' && canAttack(state, select
  }); text(state.phase === 'player' ? 'Your phase — foes act after End Turn' : 'Enemy phase…',
  RX, y + 93, 13, DIM);
 }
-y += 114; panel(RAIL_X, y, RAIL_W, BOARD.y + BOARD.h - y); head('LEDGER LOG', RX, y + 18, 13, DIM);
+y += 114; panel(RAIL_X, y, RAIL_W, BY + BOARD.h - y); head('LEDGER LOG', RX, y + 18, 13, DIM);
+ const hint = tutorialHint(state, G.battleIndex); let logY = y + 42;
+ if (hint) logY = wrap(hint, RX, logY, RAIL_W - 32, 13.5, GOLD, 17) + 2;
 button(G, RAIL_X + RAIL_W - 100, y + 6, 84, 24, 'UNDO MOVE', 'undo',
  { size: 12, disabled: !G.undo || G.busy || !!state.result, color: GOLD });
  if ((state.stale || 0) >= 3) button(G, RAIL_X + RAIL_W - 196, y + 6, 88, 24,
   'SURRENDER', 'surrender', { size: 12, color: BLUSH });
- const lines = state.log.slice(-6); lines.forEach((line, i) => {
+ const lines = state.log.slice(hint ? -4 : -6); lines.forEach((line, i) => {
  const trimmed = line.length > 58 ? line.slice(0, 57) + '…' : line;
- text(trimmed, RX, y + 42 + i * 20, 13.5, i === lines.length - 1 ? INK : DIM);
+ text(trimmed, RX, logY + i * 20, 13.5, i === lines.length - 1 ? INK : DIM);
 });
 }
-// ---- action bar, banner ribbon, settlement ----
+// ---- action bar, banner, settlement ----
 function drawActionBar(G, selected) {
-const state = G.battle; const y = BOARD.y + BOARD.h + 8; const h = 36; let x = BOARD.x; const reshapeBtn = (r) => {
+const state = G.battle; const y = BY + BOARD.h + 8; const h = 36; let x = BX; const reshapeBtn = (r) => {
  const cost = reshapeCost(state, r.id); const afford = state.momentum >= cost && state.reshapesThisTurn < 2 && state.phase === 'player' && !G.busy;
  button(G, x, y, 150, h, r.name, 'reshape:' + r.id, {
  sub:'-' + cost + ' MOMENTUM', active: G.mode === 'reshape:' + r.id,
@@ -936,24 +961,24 @@ button(G, x, y, W - x - 16, h, 'END TURN ▸', 'endTurn',
 }
 function drawBannerAndFloats(G, time) {
 if (G.banner && time < G.banner.until) {
- const remain = G.banner.until - time; const alpha = min(1, remain / 350, (G.banner.dur - remain) / 150 + 0.2); C.save();
- C.globalAlpha = max(0, min(1, alpha)); const slide = G.reducedMotion ? 0 : max(0, 26 * (1 - (G.banner.dur - remain) / 220));
- // Compact ribbon inside the top bar (y 3..49) so it never covers a tile or unit.
+ const remain = G.banner.until - time; const fade = min(1, remain / 350, (G.banner.dur - remain) / 150 + 0.2); save();
+ alpha(max(0, min(1, fade))); const slide = G.reducedMotion ? 0 : max(0, 26 * (1 - (G.banner.dur - remain) / 220));
+ // Ribbon in the top bar (y 3..49): never covers a tile.
  C.font = font(800, 25); const tw = C.measureText(G.banner.text).width;
  C.font = font(700, 13); const sw = G.banner.sub ? C.measureText(G.banner.sub).width : 0;
  const w = min(760, max(320, tw + 56, sw + 44)); const h = G.banner.sub ? 46 : 34;
- const cx = max(BOARD.x + BOARD.w / 2, 186 + w / 2); const by = 3 - slide * 0.4;
+ const cx = max(BX + BOARD.w / 2, 186 + w / 2); const by = 3 - slide * 0.4;
  rrBox(cx - w / 2, by, w, h, 10, '#120c06', GOLD, 2.5); pen('#e8b34b59', 1.2);
  rr(cx - w / 2 + 4, by + 4, w - 8, h - 8, 7); stroke();
  ctext(G.banner.text, cx, by + (G.banner.sub ? 16 : 17), 25, GOLD);
- if (G.banner.sub) ctext(G.banner.sub, cx, by + 35, 13, INK, 700); C.restore();
+ if (G.banner.sub) ctext(G.banner.sub, cx, by + 35, 13, INK, 700); restore();
 }
 for (const f of G.floats) {
  const age = (time - f.born) / 1150; if (age < 0 || age > 1) continue;
- const pop = age < 0.16 ? 0.7 + age / 0.16 * 0.45 : 1.15 - min(0.15, (age - 0.16) * 0.4); C.save();
- C.globalAlpha = age > 0.7 ? 1 - (age - 0.7) / 0.3 : 1; C.font = font(800, (f.size || 20) * pop);
+ const pop = age < 0.16 ? 0.7 + age / 0.16 * 0.45 : 1.15 - min(0.15, (age - 0.16) * 0.4); save();
+ alpha(age > 0.7 ? 1 - (age - 0.7) / 0.3 : 1); C.font = font(800, (f.size || 20) * pop);
  C.textAlign = 'center'; C.textBaseline = 'middle'; pen('#0c0804e6', 4.4); const fy = f.y - age * 46;
- C.strokeText(f.text, f.x, fy); paint(f.color); C.fillText(f.text, f.x, fy); C.restore();
+ C.strokeText(f.text, f.x, fy); paint(f.color); C.fillText(f.text, f.x, fy); restore();
 }
 if (G.toast && time < G.toast.until) {
  const w = 90 + G.toast.text.length * 8.4;
@@ -1005,7 +1030,7 @@ if (win && G.draft && G.draft.length) {
   label, action, { color: i ? undefined : GOLD, size: 17 }));
 }
 }
-// ---- menu screens: title, atlas, collection, draft, help ----
+// ---- menu screens ----
 function backdrop(time) {
 const grad = C.createLinearGradient(0, 0, 0, H);
 grad.addColorStop(0, '#241a10'); grad.addColorStop(0.6, '#1a130c'); grad.addColorStop(1, '#120d08');
@@ -1039,13 +1064,13 @@ text('Campaign ' + cleared + '/12 · Stars ' + Object.values(p.stars).reduce((a,
  'Codex ' + p.codex.length + '/24 · Relics ' + p.relics.length + '/24 · Medals ' + p.medals.length + '/36',
  W / 2, 650, 16, DIM, 'center');
 }
-// Scout intel: counter tip per foe id; first two distinct foes win.
+// Scout intel: counter tip, first two distinct foes.
 const COUNTERS = Object.fromEntries(('shaman:focus the Tide Shaman first|sapper:rush the Sapper before walls split you|cultist:spread out vs Ember Cultist fire|crossbowman:break Crossbowman line of sight|hound:screen wounded allies from Ash Hounds|wraith:walls stop Ink Wraiths, forests do not|brute:flood and kite the Brute|golem:bypass or burn down the Golem|revenant:bait the Revenant, then gang up|warlord:flood the Warlord lane, spend it all|slinger:flood Slinger footing|raider:wall or flood Raider lanes').split('|').map((r) => r.split(':')));
 export function scoutTip(battle) {
  const ids = [...new Set(battle.foes.map(([id]) => id))].filter((id) => COUNTERS[id]);
  return 'Counter: ' + ids.slice(0, 2).map((id) => COUNTERS[id]).join('; ') + '.';
 }
-// Squad synergy readout for the atlas header (real ability kinds).
+// Squad synergy from real ability kinds.
 export function squadTags(squadIds) {
  const squad = squadIds.map(typeById).filter(Boolean), kinds = new Set(squad.map((c) => c.ability.kind));
  const cheap = ['raise', 'flood', 'ignite'].filter((k) => kinds.has(k));
@@ -1056,8 +1081,8 @@ export function squadTags(squadIds) {
 function drawAtlas(G, time) {
 backdrop(time); topBar(G, 'Campaign Atlas — 12 battles, 5 objectives'); const p = G.profile; const nodes = BATTLES.map((b, i) => {
  const col = i % 6, row = floor(i / 6); const x = 120 + (row === 0 ? col : 5 - col) * 128; const y = 150 + row * 150; return { x, y, b, i };
-}); pen('#e8b34b66', 3); C.setLineDash([8, 7]); begin();
-nodes.forEach((n, i) => i ? line(n.x, n.y) : C.moveTo(n.x, n.y)); stroke(); C.setLineDash([]);
+}); pen('#e8b34b66', 3); dash([8, 7]); begin();
+nodes.forEach((n, i) => i ? line(n.x, n.y) : C.moveTo(n.x, n.y)); stroke(); dash([]);
 const nextIdx = BATTLES.findIndex((_, i) => !p.cleared.includes(i)); for (const n of nodes) {
  const done = p.cleared.includes(n.i); const locked = n.i > 0 && !p.cleared.includes(n.i - 1) && !done;
  const isNext = n.i === nextIdx;
@@ -1082,14 +1107,17 @@ if (fb.unlock >= 0) lt('Victory unlocks: ' + CLASSES[fb.unlock].name, 896, 378, 
 const locked = focus > 0 && !p.cleared.includes(focus - 1) && !p.cleared.includes(focus);
 button(G, 896, 388, 336, 36, locked ? 'LOCKED — CLEAR BATTLE ' + focus : 'FIGHT ▸',
  'battle:' + focus, { color: GOLD, size: 18, disabled: locked });
- // Scout strip: route preview of the focused battle (terrain, spawns, foes).
+ // Scout strip: route preview (terrain, spawns, foes).
  panel(24, 364, 824, 76); fb.map.forEach((row, gy) => [...row].forEach((ch, gx) =>
   rect(42 + gx * 8, 370 + gy * 8, 7, 7, TERRAIN_COLORS[CHAR_TERRAIN[ch] || 'plain'][1])));
- const dot = (x, y, c, r = 2.6) => { paint(c); disc(45.5 + x * 8, 373.5 + y * 8, r); };
- fb.spawns.forEach(([x, y]) => dot(x, y, BLUE)); if (fb.escort) dot(fb.escort[0], fb.escort[1], GREEN, 3.2);
- fb.foes.forEach(([, x, y]) => dot(x, y, RED));
+ const mk = (x, y) => [45.5 + x * 8, 373.5 + y * 8];
+ fb.spawns.forEach(([x, y]) => { const [px, py] = mk(x, y); discRing(px, py, 3, BLUE, '#fff', 1.2); });
+ if (fb.escort) { const [px, py] = mk(fb.escort[0], fb.escort[1]); paint(GREEN);
+  poly([[px, py - 4], [px + 4, py + 3], [px - 4, py + 3]]); fill(); outline(1); }
+ fb.foes.forEach(([, x, y]) => { const [px, py] = mk(x, y); paint(RED);
+  poly([[px, py - 3.6], [px + 3.6, py], [px, py + 3.6], [px - 3.6, py]]); fill(); outline(1); });
  head('SCOUT — ' + fb.name + ' route', 140, 382, 14.5);
- text('blue: your spawns · red: foes · gold/green tiles: objective', 140, 402, 13, DIM);
+ text('ringed dots: your spawns · diamonds: foes · triangle: escort · gold/green tiles: objective', 140, 402, 13, DIM);
  wrap(scoutTip(fb), 140, 422, 690, 13.5, GOLD, 17); panel(24, 452, 1232, 196);
 text('YOUR SQUAD — click to field up to 6 (' + p.squad.length + ' chosen) · ' +
  p.unlockedClasses + '/12 classes unlocked', 48, 480, 16, INK, 'left', 700);
@@ -1097,8 +1125,8 @@ text('YOUR SQUAD — click to field up to 6 (' + p.squad.length + ' chosen) · '
  const x = 48 + (i % 6) * 200, y = 500 + floor(i / 6) * 68; const unlocked = i < p.unlockedClasses;
  const inSquad = p.squad.includes(c.id); paint(inSquad ? '#4a3a14' : '#1c1712'); rr(x, y, 188, 58, 9); fill();
  pen(inSquad ? GOLD : LINE, inSquad ? 2.5 : 1.5); stroke(); if (unlocked) {
- C.save(); rr(x, y, 188, 58, 9); C.clip();
- drawCharacter(c, x + 26, y + 54, 0.68, { side: 'player', time, badge: false }); C.restore();
+ save(); rr(x, y, 188, 58, 9); C.clip();
+ drawCharacter(c, x + 26, y + 54, 0.68, { side: 'player', time, badge: false }); restore();
  lt(c.name, x + 56, y + 20, 16, INK);
  text('HP ' + c.hp + ' ATK ' + c.atk + ' RNG ' + c.rMin + '-' + c.rMax, x + 56, y + 40, 12.5, DIM);
  G.buttons.push({ x, y, w: 188, h: 58, action: 'squad:' + c.id });
@@ -1118,8 +1146,8 @@ const tabs = [['codex', 'CODEX ' + p.codex.length + '/24'], ['relics', 'RELICS '
  [...CLASSES, ...FOES].forEach((t, i) => {
  const { x, y } = card(i, 85); const owned = p.codex.includes(t.id);
  panel(x, y, 300, 78, owned ? PANEL2 : DARK); if (owned) {
-  C.save(); rr(x, y, 300, 78, 10); C.clip(); drawCharacter(t, x + 31, y + 74, 0.88, {
-  side:i < 12 ? 'player' : 'enemy', time,   bob:bob(G, time, i * 1.1, 1.4) }); C.restore(); head(t.name, x + 70, y + 22, 17, INK);
+  save(); rr(x, y, 300, 78, 10); C.clip(); drawCharacter(t, x + 31, y + 74, 0.88, {
+  side:i < 12 ? 'player' : 'enemy', time,   bob:bob(G, time, i * 1.1, 1.4) }); restore(); head(t.name, x + 70, y + 22, 17, INK);
   text('HP ' + t.hp + ' ATK ' + t.atk + ' DEF ' + t.def + ' MOVE ' + t.move + ' RNG ' + t.rMin + '-' + t.rMax,
   x + 70, y + 43, 12.5, DIM); wrap(t.codex, x + 70, y + 61, 218, 11, DIM, 13);
  } else {
@@ -1157,19 +1185,19 @@ text('The ledger offers three seals. Choose one; it shapes every battle after.',
 }
 function drawHelp(G, time) {
 backdrop(time); topBar(G, 'How to play'); panel(190, 78, 900, 560); const lines = [ // 'head|body' rows
- 'THE CORE VERB|Spend shared Momentum to redraw the field: RAISE wall (-3), FLOOD (-3), IGNITE (-2). Hover a tile for its price chip and ghost. Max 2/turn.',
- 'MOMENTUM|Start with 4 (6 in battles 1-3, 10 and 12). Earn +2 per kill, +1 per ally ending the turn on a ley tile (max +2), +3 from the Banneret Rally. Cap 10.',
- 'UNITS|2 AP each: move + attack, move + ability, or move twice. Attacking ends the turn (Skirmisher excepted). Blue = movement, red = range; hover a foe for hit/damage/counter. Red dashed arrows forecast foe attacks; corner badges forecast specials (flame ignite, drop flood, tower wall, cross heal) — move, wall or flood to break them.',
+ 'THE CORE VERB|Spend Momentum to redraw the field: RAISE (-3), FLOOD (-3), IGNITE (-2). Hover for price chip + ghost. Max 2/turn.',
+ 'MOMENTUM|Start 4 (6 in battles 1-3, 10, 12). +2/kill, +1 per ally on ley at turn end (max +2), +3 Rally. Cap 10.',
+ 'UNITS|2 AP each: move + attack, move + ability, or move twice (attack ends the turn, Skirmisher excepted). Gold ellipse = ally, red diamond = foe, triangle = escort. Blue = movement, red = range. Red dashed arrows forecast foe attacks; a line to a corner badge forecasts a special (flame/drop/tower/cross) — move, wall or flood to break them.',
  'TERRAIN|Forest -20% to be hit. High ground +10% hit, +1 dmg. Water +40% to be hit, slows, conducts lightning. Fire 3/turn. Walls block movement and sight.',
- 'OBJECTIVES|Rout, seize the gate, defend the shrine (stand ON its tiles to block raiders; a foe must hold it through two of your turns), escort the Auditor, survive. Gold pulse marks the objective. No progress for 3 turns offers a hint and surrender.',
+ 'OBJECTIVES|Rout, seize, defend (stand ON shrine tiles; foe must hold 2 of your turns), escort, survive. Gold pulse = objective. Stalled 3 turns: hint + surrender.',
  'COLLECTION|84 = 24 codex + 24 relics (draft 1 of 3 after victories) + 36 medals. Daily/Endless feed the same collection.',
- 'KEYS|Arrows/WASD cursor · Enter confirm · Tab next unit · 1/2/3 reshape · M move · F attack · Q ability · U undo move · X battle speed · E end turn · Esc cancel · H help.',
+ 'KEYS|Arrows/WASD · Enter · Tab unit · 1/2/3 reshape · M move · F attack · Q ability · U undo · X speed · E end turn · Esc · H help.',
 ]; let y = 122; for (const row of lines) { const [title, body] = row.split('|');
  head(title, 240, y, 16); y = wrap(body, 240, y + 26, 800, 15.5, INK, 21) + 14;
 }
 button(G, W / 2 - 140, H - 84, 280, 46, 'BACK', 'back', { size: 16 });
 }
-// ---- entry point: dispatch by screen, spec strip on every screen ----
+// ---- entry: dispatch by screen, spec strip always ----
 export function render(G, CTX, time) { C = CTX;
 G.buttons = []; rect(0, 0, W, H, '#120d08'); if (G.screen === 'title') drawTitle(G, time);
 else if (G.screen === 'atlas') drawAtlas(G, time);
