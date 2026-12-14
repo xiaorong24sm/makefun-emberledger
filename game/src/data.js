@@ -130,5 +130,3 @@ export const MEDALS = [
 export const COLLECTION_TOTAL = 24 + 24 + 36; // codex + relics + medals = 84
 export const SPEC_LINE = '12 BATTLES · 24 UNIT TYPES · 84 COLLECTION = 24 CODEX + 24 RELICS + 36 MEDALS · DAILY + ENDLESS';
 export const TITLE_LINE = 'EMBERLEDGER — Spend Momentum, Redraw the Battlefield';
-
-

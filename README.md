@@ -13,7 +13,9 @@ every attack shows hit %, damage, counterattack and a KILL marker before
 you commit. Red dashed arrows forecast every foe attack next phase in
 order — upkeep included (shields drop, fire burns 3, slow ticks), and
 forecast damage and counterattacks land, so later foes retarget the
-fallen, walk through counter-kills, and lethal chains are marked — and
+fallen, walk through counter-kills, and lethal chains are marked (every
+intent chip shows damage and hit %; the chain assumes hits land, so a
+miss reroutes later foes) — and
 corner badges forecast foe specials (ignite, flood, raise, heal) on the
 exact tile, with a line back to the foe who will cast it — move, wall
 or flood to break the plan. Allies stand on gold ellipses, foes in red
