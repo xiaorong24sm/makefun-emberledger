@@ -11,8 +11,9 @@ forests (-2). Hovering a tile shows its reshape price chip and a ghost of the
 new terrain;
 every attack shows hit %, damage, counterattack and a KILL marker before
 you commit. Red dashed arrows forecast every foe attack next phase in
-order — forecast damage and counterattacks land, so later foes retarget
-the fallen, walk through counter-kills, and lethal chains are marked — and
+order — upkeep included (shields drop, fire burns 3, slow ticks), and
+forecast damage and counterattacks land, so later foes retarget the
+fallen, walk through counter-kills, and lethal chains are marked — and
 corner badges forecast foe specials (ignite, flood, raise, heal) on the
 exact tile, with a line back to the foe who will cast it — move, wall
 or flood to break the plan. Allies stand on gold ellipses, foes in red
