@@ -223,7 +223,7 @@ function handleAction(action) {
   toast('Battle speed ' + G.speed + 'x'); }
  else if (action === 'endTurn') endTurn();
 }
-function undoMove() { // take back last move, only before attack/ability/reshape
+function undoMove() { // undo move, pre-commit only
  const u = G.undo, state = G.battle;
  if (!u || !state || G.busy || state.result || state.phase !== 'player') return;
  const unit = unitById(u.unitId);
@@ -250,16 +250,16 @@ canvas.addEventListener('pointermove', (ev) => {
   if (btn) G.atlasFocus = Number(btn.action.slice(7));
  }
 }); canvas.addEventListener('pointerdown', (ev) => {
- if (ev.button > 0) return; // primary button only (right/middle ignored)
+ if (ev.button > 0) return; // primary button only
  if (ev.isTrusted) unlockAudio(); const pos = canvasPos(ev);
  const btn = [...G.buttons].reverse().find((b) => inBtn(b, pos));
  if (btn) { handleAction(btn.action); return; }
- if (G.screen === 'battle') { // act on the pressed tile, not stale hover (touch/pen)
+ if (G.screen === 'battle') { // pressed tile, not stale hover
   const tile = tileAtPos(pos); if (tile) { G.hoverTile = tile; tileAction(tile.x, tile.y); }
  }
 }); document.addEventListener('keydown', (ev) => {
  if (ev.isTrusted) unlockAudio(); const k = ev.key.toLowerCase(); if (k === 'h') { handleAction('help'); return; }
- if (G.screen !== 'battle' || !G.battle) { // keyboard path through every screen
+ if (G.screen !== 'battle' || !G.battle) { // keys, every screen
   if (k === 'escape' && G.screen !== 'settlement' && G.screen !== 'draft') handleAction('back');
   else if (G.screen === 'draft' && ['1', '2', '3'].includes(k) && G.draft?.[+k - 1])
    handleAction('draft:' + G.draft[+k - 1].id);
@@ -281,7 +281,7 @@ canvas.addEventListener('pointermove', (ev) => {
   G.cursor.x = max(0, min(9, G.cursor.x + moves[k][0]));
   G.cursor.y = max(0, min(7, G.cursor.y + moves[k][1])); G.hoverTile = { ...G.cursor }; ev.preventDefault();
  } else if (k === 'enter' || k === ' ') { tileAction(G.cursor.x, G.cursor.y); ev.preventDefault(); }
- else if (G.busy) return; // mode/selection keys wait out the enemy phase
+ else if (G.busy) return; // keys wait out enemy phase
  else if (k === 'tab') {
   const allies = aliveUnits(G.battle, 'player');
   const idx = allies.findIndex((u) => u.id === G.selectedId); const next = allies[(idx + 1) % allies.length];
@@ -340,7 +340,7 @@ function stageShot(shot) {
 }
 if (shotMode) stageShot(shotMode);
 function frame(now) { setMusicScene(G.screen === 'battle' ? 'battle' : 'menu');
- if (G.screen === 'battle' && G.busy && G.queue.length && now >= G.nextStepAt) { // Help/Menu pause the phase
+ if (G.screen === 'battle' && G.busy && G.queue.length && now >= G.nextStepAt) { // Help/Menu pause
   const step = G.queue.shift(); present(step.run()); if (!G.queue.length || (G.battle && G.battle.result)) {
    G.busy = false; G.queue = []; advanceSelection(); if (G.battle && !G.battle.result && G.battle.phase === 'player') {
     banner('YOUR TURN', 'Turn ' + G.battle.turn + ' · ' + objectiveLine(G.battle), 1150); sfx.turn();

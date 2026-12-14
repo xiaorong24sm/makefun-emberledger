@@ -36,7 +36,7 @@ function bestAttack(state, unit) {
 }
 // ---- specials: planSpecial pure, trySpecial applies ----
 const SPECIAL_KIND = { igniter: 'ignite', raiser: 'raise', support: 'flood' };
-function planSpecial(state, unit, assumeAp) { // forecast assumes fresh 2 AP (upkeep resets)
+function planSpecial(state, unit, assumeAp) { // assumes fresh 2 AP
  if (unit.specialUsed || (assumeAp ?? unit.ap) < 1) return null; const ai = typeOf(unit).ai;
  if (ai === 'support') {
   const hurt = aliveUnits(state, 'enemy')
@@ -51,7 +51,7 @@ function planSpecial(state, unit, assumeAp) { // forecast assumes fresh 2 AP (up
  for (const [dx, dy] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) {
   const x = near.x + dx, y = near.y + dy;
   if (x < 0 || y < 0 || x > 9 || y > 7 || unitAt(state, x, y)) continue;
-  const t = terrainAt(state, x, y); // plain/forest; support also douses fire
+  const t = terrainAt(state, x, y); // support douses fire
   if (t === 'plain' || t === 'forest' || (ai === 'support' && t === 'fire'))
    return { kind: SPECIAL_KIND[ai], tx: x, ty: y };
  }
@@ -140,10 +140,17 @@ export function runEnemyPhase(state) {
 }
 
 
-// ---- intent forecast (pure, phase order): forecast moves, specials,
+// ---- intent forecast (pure, phase order): enemy upkeep (shields drop,
+// fire burns 3, slow ticks off-water), then forecast moves, specials,
 // heals and damage apply for later foes, then undo. [{unitId,kind,...}]
 export function forecastIntents(state) {
  const out = [], undo = []; if (state.result) return out;
+ for (const u of aliveUnits(state, 'enemy')) { // upkeep, as startTurn
+  const { hp, shield, slow, alive } = u, t = terrainAt(state, u.x, u.y);
+  undo.push(() => Object.assign(u, { hp, shield, slow, alive })); u.shield = 0;
+  if (t === 'fire') { u.hp = max(0, hp - 3); u.alive = u.hp > 0; }
+  if (slow > 0 && t !== 'water') u.slow--;
+ }
  const attackIntent = (base, unit, foe, extra = {}) => {
   const p = attackPreview(state, unit, foe);
   return { ...base, kind: 'attack', tx: foe.x, ty: foe.y, targetId: foe.id,
@@ -175,10 +182,10 @@ export function forecastIntents(state) {
    } else {
     const dest = bestMoveTile(state, unit, target, rush) || unit;
     if (rush) intent = { ...base, kind: 'shrine', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y };
-    else if (special) // AP spent on the special: move only, no attack after
+    else if (special) // special spent AP: move only
      intent = { ...base, kind: 'advance', tx: target.x, ty: target.y, dx: dest.x, dy: dest.y };
     else {
-     const ox = unit.x, oy = unit.y; unit.x = dest.x; unit.y = dest.y; // probe, then restore
+     const ox = unit.x, oy = unit.y; unit.x = dest.x; unit.y = dest.y; // probe/restore
      const atk2 = bestAttack(state, unit);
      const p2 = atk2 ? attackIntent(base, unit, atk2.foe, { dx: dest.x, dy: dest.y }) : null;
      unit.x = ox; unit.y = oy;

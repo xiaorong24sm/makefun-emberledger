@@ -3,16 +3,17 @@
 import { GRID_W, GRID_H, TERRAIN, CHAR_TERRAIN, RESHAPES, CLASSES, FOES, BATTLES, RELICS, MEDALS,
 SPEC_LINE, typeById, typeOf } from './data.js'; import { terrainAt, unitAt, moveRange, canAttack, attackPreview, abilityTargets, abilityCost,
 reshapeCost, canReshape, hasLos, dist, aliveUnits, objectiveTiles, byId } from './sim.js';
-import { forecastIntents } from './ai.js'; import { collectionCount, collectionPct, collectionLine } from './save.js'; export const W = 1280, H = 720; const HW = W / 2; // half width, menu centre
+import { forecastIntents } from './ai.js'; import { collectionCount, collectionPct, collectionLine } from './save.js'; export const W = 1280, H = 720; const HW = W / 2; // menu centre
 export const BOARD = { x: 24, y: 52, tile: 74 }; BOARD.w = BOARD.tile * GRID_W; BOARD.h = BOARD.tile * GRID_H;
-const BX = BOARD.x, BY = BOARD.y, RAIL_X = BX + BOARD.w + 16; const RAIL_W = W - RAIL_X - 16; const TILE = BOARD.tile, RX = RAIL_X + 16; // rail text x
+const BX = BOARD.x, BY = BOARD.y, RAIL_X = BX + BOARD.w + 16; const RAIL_W = W - RAIL_X - 16; const TILE = BOARD.tile, RX = RAIL_X + 16; 
 const INK = '#f5ecd7', DIM = '#b8a888', GOLD = '#e8b34b', EMBER = '#f2762e', RED = '#e63b2e',
 BLUE = '#3e9be6', PANEL = '#1c1712', PANEL2 = '#2a2118', LINE = '#4a3a26',
-DARK = '#171209', LILAC = '#d9c2ff', GREEN = '#7ec850', BLUSH = '#ffb3a3'; const OUTLINE = '#0c0804d9'; let C; const { sin, cos, min, max, floor, abs, atan2, sign, PI } = Math;
+DARK = '#171209', LILAC = '#d9c2ff', GREEN = '#7ec850', BLUSH = '#ffb3a3',
+STEEL = '#cfd6dd', VIOLET = '#b78ef0'; const OUTLINE = '#0c0804d9'; let C; const { sin, cos, min, max, floor, abs, atan2, sign, PI } = Math;
 const begin = () => C.beginPath(); const move = (x, y) => { begin(); mv(x, y); };
 const fillPath = () => { C.closePath(); C.fill(); };
-const line = (x, y) => C.lineTo(x, y), fill = () => C.fill(), stroke = () => C.stroke(); // C set by render()
-const save = () => C.save(), restore = () => C.restore(); // C set by render()
+const line = (x, y) => C.lineTo(x, y), fill = () => C.fill(), stroke = () => C.stroke(); // C: render()
+const save = () => C.save(), restore = () => C.restore(); // C: render()
 const alpha = (v) => { C.globalAlpha = v; }, dash = (a) => C.setLineDash(a);
 const frect = (...a) => C.fillRect(...a), srect = (...a) => C.strokeRect(...a);
 const quad = (...a) => C.quadraticCurveTo(...a), tr = (...a) => C.translate(...a),
@@ -27,7 +28,8 @@ const dot = (x, y, r, col) => dc(x, y, r, col, false); // unoutlined disc
 function ring(x, y, r) { arc(x, y, r); stroke(); }
 function discRing(x, y, r, col, edge, lw) { paint(col); disc(x, y, r); pen(edge, lw); ring(x, y, r); }
 function outline(w = 1.6) { pen(OUTLINE, w); stroke(); }
-function glow(color, blur, draw) { save(); C.shadowColor = color; C.shadowBlur = blur; draw(); restore(); }
+function glow(color, blur, draw) { save(); shad(color, blur); draw(); restore(); }
+const shad = (c, b) => { C.shadowColor = c; C.shadowBlur = b; }; 
 function head(str, x, y, size, color = GOLD) { text(str, x, y, size, color, 'left', 800); }
 function lt(str, x, y, size, color, weight = 700) { text(str, x, y, size, color, 'left', weight); }
 const font = (weight, size) => weight + ' ' + size + 'px Georgia, serif';
@@ -35,13 +37,13 @@ function ell(x, y, rx, ry, rot = 0) { begin(); C.ellipse(x, y, rx, ry, rot, 0, 7
 function seg(x1, y1, x2, y2) { move(x1, y1); line(x2, y2); stroke(); }
 function poly(pts) { begin(); pts.forEach(([x, y], i) => i ? line(x, y) : mv(x, y)); C.closePath(); }
 function vgrad(x, y0, y1, c0, c1) { const g = C.createLinearGradient(x, y0, x, y1);
- g.addColorStop(0, c0); g.addColorStop(1, c1); return g; } // vertical two-stop gradient
+ g.addColorStop(0, c0); g.addColorStop(1, c1); return g; } // 2-stop gradient
 function ctext(str, x, y, size, color, weight = 800) { text(str, x, y, size, color, 'center', weight); }
  function rr(x, y, w, h, r) {
 move(x + r, y); C.arcTo(x + w, y, x + w, y + h, r);
 C.arcTo(x + w, y + h, x, y + h, r); C.arcTo(x, y + h, x, y, r); C.arcTo(x, y, x + w, y, r); C.closePath();
 }
-function rrBox(x, y, w, h, r, col, edge, lw = 1.5) { // rounded box, fill + optional stroke
+function rrBox(x, y, w, h, r, col, edge, lw = 1.5) { // rounded box
 paint(col); rr(x, y, w, h, r); fill(); if (edge) { pen(edge, lw); stroke(); }
 }
 function panel(x, y, w, h, col = PANEL) { rrBox(x, y, w, h, 10, col, LINE); }
@@ -93,7 +95,7 @@ const hash = (a, b) => { const v = sin(a * 127.1 + b * 311.7) * 43758.5453; retu
 const tc = (x, y) => ({ x: BX + x * TILE + TILE / 2,
 y:BY + y * TILE + TILE / 2 }); const uc = (u) => tc(u.x, u.y);
 const eachTile = (fn) => { for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++) fn(x, y); };
-const TERRAIN_COLORS = Object.fromEntries( // 'terrain:#dark #light' checker pairs
+const TERRAIN_COLORS = Object.fromEntries( // checker pairs
  'plain:#453a26,#4e422c forest:#243d27,#2b4a2e high:#5f4e36,#6b583d water:#1b4a6e,#22608c fire:#571f12,#66261a wall:#4c4c55,#585862 ley:#3a2f52,#463a63 gate:#5c4a1e,#6e5824 shrine:#54402a,#63502f exit:#1e4a3a,#25604a'.split(' ')
  .map((p) => { const [k, v] = p.split(':'); return [k, v.split(',')]; }));
 function pine(cx, cy, s, dark, light) {
@@ -159,7 +161,7 @@ if (t === 'forest') {
  const flick = 1 + sin(time / 120 + ox * 2 + gx) * 0.16; paint('#c33d14'); move(cx + ox - 12 * sc, cy + 22);
  quad(cx + ox - 14 * sc, cy - 2, cx + ox + sin(time / 90 + ox) * 3, cy - 26 * sc * flick);
  quad(cx + ox + 14 * sc, cy - 2, cx + ox + 12 * sc, cy + 22); fillPath();
- paint('#f2762e'); ell(cx + ox, cy + 12, 7 * sc, 13 * sc * flick, 0);
+ paint(EMBER); ell(cx + ox, cy + 12, 7 * sc, 13 * sc * flick, 0);
  paint('#f2d13d'); ell(cx + ox, cy + 16, 3.6 * sc, 7 * sc * flick, 0);
  }
  for (let i = 0; i < 3; i++) {
@@ -179,7 +181,7 @@ if (t === 'forest') {
  }
  paint('#6ea05a80'); ell(x + 16, y + s - 14, 7, 3.4, 0);
 } else if (t === 'ley') {
- const pulse = 0.55 + 0.3 * sin(time / 420 + gx); save(); C.shadowColor = '#b78ef0'; C.shadowBlur = 14 * pulse;
+ const pulse = 0.55 + 0.3 * sin(time / 420 + gx); save(); shad(VIOLET, 14 * pulse);
  pen('rgba(183,142,240,' + (0.65 + pulse * 0.35) + ')', 2.6); dash([9, 6]); C.lineDashOffset = -time / 60;
  ring(cx, cy, 21); dash([]);
  pen('#d9c2ffe6'); ring(cx, cy, 12);
@@ -194,7 +196,7 @@ if (t === 'forest') {
  line(cx + 17, cy + 24); fillPath(); rect(cx - 24, cy - 10, 9, 34, '#6b5a40'); frect(cx + 15, cy - 10, 9, 34); rect(cx - 26, cy - 14, 13, 7, '#7d6a4c'); frect(cx + 13, cy - 14, 13, 7); pen('#7d6a4c', 8);
  arc(cx, cy - 8, 20, PI, 0); stroke(); pen(col, 2.4);
  arc(cx, cy - 8, 20, PI, 0); stroke(); const pulse = 0.6 + 0.4 * sin(time / 360 + gx); save();
- C.shadowColor = col; C.shadowBlur = 12 * pulse; paint(col);
+ shad(col, 12 * pulse); paint(col);
  disc(cx, cy - 28, 5.5); restore(); if (t === 'shrine') {
  paint(EMBER); move(cx - 6, cy + 18);
  quad(cx, cy - 2 - pulse * 6, cx + 6, cy + 18); fillPath();
@@ -253,7 +255,7 @@ pen(color, w);
 seg(x0, y0, x1, y1); pen(OUTLINE, 1);
 }
 function drawWeapon(weapon, t, atk, time) {
-const sh = shader(t); const steel = '#cfd6dd', steelD = '#8f979f', wood = '#6e4a26';
+const sh = shader(t); const steelD = '#8f979f', wood = '#6e4a26';
 const sway = sin(time / 600) * 1.5; const thrust = atk * 9; save(); tr(thrust, -atk * 2); switch (weapon) {
  case 'shieldSword': case 'maceShield': {
  const big = weapon === 'maceShield'; pp([[10, -44], [24, -44], [24, -22], [17, -12], [10, -22]],
@@ -264,12 +266,12 @@ const sway = sin(time / 600) * 1.5; const thrust = atk * 9; save(); tr(thrust, -
    -21 + cos(a) * 9, -57 + sin(a) * 9, 2.4, steelD);
   }
  } else { // sword up behind shield
-  lm(-10, -38, -16, -50, 4.4, wood); pp([[-19, -50], [-13, -50], [-12, -66], [-16, -70], [-19, -64]], steel);
+  lm(-10, -38, -16, -50, 4.4, wood); pp([[-19, -50], [-13, -50], [-12, -66], [-16, -70], [-19, -64]], STEEL);
  }
  break;
  }
  case 'spear': {
- lm(13, -18, 15, -68, 3.6, wood); pp([[10, -66], [20, -66], [15, -78]], steel);
+ lm(13, -18, 15, -68, 3.6, wood); pp([[10, -66], [20, -66], [15, -78]], STEEL);
  pp([[15, -64], [27, -60 + sway], [15, -55]], t.color); // pennant
  break;
  }
@@ -277,12 +279,12 @@ const sway = sin(time / 600) * 1.5; const thrust = atk * 9; save(); tr(thrust, -
  pen(wood, 3.6); arc(16, -36, 17, -1.25, 1.25); stroke();
  pen('#f5ecd7cc', 1.2); const ex = 16 + cos(1.25) * 17, ey = sin(1.25) * 17;
  move(ex, -36 - ey); line(ex - atk * 7, -36); line(ex, -36 + ey); stroke();
- lm(ex - 16, -36, ex + 6, -36, 2.2, wood); pp([[ex + 6, -38.4], [ex + 12, -36], [ex + 6, -33.6]], steel, false); break;
+ lm(ex - 16, -36, ex + 6, -36, 2.2, wood); pp([[ex + 6, -38.4], [ex + 12, -36], [ex + 6, -33.6]], STEEL, false); break;
  }
  case 'crossbow': {
  lm(4, -36, 30, -36, 5, wood); pen(steelD, 3.4);
  arc(26, -36, 13, -1.35, 1.35); stroke(); pen('#f5ecd7cc', 1.2);
- move(29.5, -48.7); line(22, -36); line(29.5, -23.3); stroke(); lm(14, -36, 34, -36, 2.2, steel); break;
+ move(29.5, -48.7); line(22, -36); line(29.5, -23.3); stroke(); lm(14, -36, 34, -36, 2.2, STEEL); break;
  }
  case 'staffFlame': case 'staffDrop': case 'staffBolt': case 'staffGem':
  case 'staffWave': case 'crossStaff': {
@@ -306,15 +308,15 @@ const sway = sin(time / 600) * 1.5; const thrust = atk * 9; save(); tr(thrust, -
  break;
  }
  case 'daggers': case 'daggerFlame': {
- pp([[14, -40], [27, -48], [24, -36], [15, -33]], steel); lm(10, -34, 15, -38, 4, wood); if (weapon === 'daggers') {
-  pp([[-12, -36], [-24, -30], [-14, -27]], steel); lm(-8, -32, -13, -33, 4, wood);
+ pp([[14, -40], [27, -48], [24, -36], [15, -33]], STEEL); lm(10, -34, 15, -38, 4, wood); if (weapon === 'daggers') {
+  pp([[-12, -36], [-24, -30], [-14, -27]], STEEL); lm(-8, -32, -13, -33, 4, wood);
  } else {
   glow(EMBER, 10, () => pp([[-14, -52], [-8, -38], [-20, -38]], EMBER, false));
  }
  break;
  }
  case 'rapier': {
- lm(12, -36, 34, -46 - atk * 4, 2.6, steel); pp([[34, -49 - atk * 4], [40, -47 - atk * 4], [34, -43 - atk * 4]], steel, false);
+ lm(12, -36, 34, -46 - atk * 4, 2.6, STEEL); pp([[34, -49 - atk * 4], [40, -47 - atk * 4], [34, -43 - atk * 4]], STEEL, false);
  pen(GOLD, 2.6); ring(11, -35, 5); break;
  }
  case 'banner': {
@@ -323,7 +325,7 @@ const sway = sin(time / 600) * 1.5; const thrust = atk * 9; save(); tr(thrust, -
  pp([[16, -80], [44, -74 + wave], [42, -66 + wave], [16, -68]], sh(1.3), false); dot(27, -67 + wave * 0.6, 4.6, GOLD); break;
  }
  case 'axe': {
- lm(10, -30, 22, -56, 4.2, wood); pp([[18, -62], [34, -58], [32, -42], [20, -46]], steel);
+ lm(10, -30, 22, -56, 4.2, wood); pp([[18, -62], [34, -58], [32, -42], [20, -46]], STEEL);
  pp([[18, -62], [26, -60], [24, -47], [20, -46]], steelD, false); break;
  }
  case 'maul': {
@@ -339,7 +341,7 @@ const sway = sin(time / 600) * 1.5; const thrust = atk * 9; save(); tr(thrust, -
  arc(18, -52, 14, PI * 1.02, PI * 1.98); stroke(); break;
  }
  case 'greatsword': {
- lm(10, -34, 16, -48, 4.6, wood); pp([[12, -48], [21, -50], [26, -78], [19, -82], [13, -66]], steel);
+ lm(10, -34, 16, -48, 4.6, wood); pp([[12, -48], [21, -50], [26, -78], [19, -82], [13, -66]], STEEL);
  rect(8, -50, 15, 4, GOLD); dc(15, -44, 3.4, RED); break;
  }
  case 'fists': {
@@ -372,13 +374,13 @@ if (head === 'skull') {
 }
 if (head === 'stone') {
  box(-9, cy - 11, 19, 20, sh(0.85), 1.8);
- rect(-9, cy - 11, 19, 6, sh(1.15)); save(); C.shadowColor = GOLD; C.shadowBlur = 8; rect(2, cy - 3, 6, 3, GOLD); frect(-7, cy - 3, 5, 3); restore();
+ rect(-9, cy - 11, 19, 6, sh(1.15)); save(); shad(GOLD, 8); rect(2, cy - 3, 6, 3, GOLD); frect(-7, cy - 3, 5, 3); restore();
  rect(-3, cy + 5, 9, 2.6, '#00000080'); return;
 }
 if (head === 'void') {
  pp([[-11, cy + 10], [-11, cy - 4], [0, cy - 15], [12, cy - 4], [12, cy + 10]],
  sh(0.7)); dot(1, cy + 1, 8, '#0d0a18');
- save(); C.shadowColor = '#b78ef0'; C.shadowBlur = 7; dot(4.6, cy, 1.9, LILAC);
+ save(); shad(VIOLET, 7); dot(4.6, cy, 1.9, LILAC);
  dot(-2.4, cy, 1.7, LILAC); restore(); return;
 }
 dc(1, cy, 9, skin); eye();
@@ -400,7 +402,7 @@ if (head === 'bare') {
  arc(0, cy - 1, 10, PI * 0.95, PI * 2.05); fill();
  frect(-10, cy - 3, 20, 4.4); pen(OUTLINE, 1.5);
  arc(0, cy - 1, 10, PI * 0.95, PI * 2.05); stroke();
- rect(-2.4, cy - 2, 4.4, 10, shade(metal === '#2b2b33' ? '#4a4a55' : '#c3cad1', 1)); // nose guard
+ rect(-2.4, cy - 2, 4.4, 10, shade(metal === '#2b2b33' ? '#4a4a55' : '#c3cad1', 1)); 
  eye(); if (head === 'plume') {
  pen(t.color, 5); move(9, cy - 9);
  quad(0, cy - 19, -13, cy - 13 + sin(time / 400) * 2); stroke();
@@ -419,7 +421,7 @@ if (head === 'bare') {
 } else if (head === 'spiky') {
  pp([[-9, cy - 4], [-11, cy - 15], [-5, cy - 9], [-3, cy - 19], [1.6, cy - 10],
  [6, cy - 18], [8.4, cy - 8], [11, cy - 13], [10, cy - 3]], sh(0.8)); pen(GOLD, 2.4);
- arc(0.6, cy - 3.4, 9.2, PI * 1.08, PI * 1.92); stroke(); dot(8.6, cy - 7.6, 2, '#b78ef0');
+ arc(0.6, cy - 3.4, 9.2, PI * 1.08, PI * 1.92); stroke(); dot(8.6, cy - 7.6, 2, VIOLET);
 } else if (head === 'circlet') {
  paint('#8a5a2b'); arc(-0.6, cy - 2.6, 9.4, PI * 0.92, PI * 2.02); fill();
  frect(-10, cy - 3, 4.6, 13); // hair fall
@@ -443,13 +445,13 @@ if (head === 'bare') {
  frect(-10.4, cy - 3, 5, 15); eye();
 }
 }
-export function drawCharacter(t, cx, baseY, scale, o = {}) { // draws on C (set by render)
+export function drawCharacter(t, cx, baseY, scale, o = {}) { // on C
 const art = UNIT_ART[t.id] || { body: 'cloak', head: 'hood', weapon: 'daggers' };
 const { body, head: hd, weapon: wp, extra: ex } = art;
 const side = o.side || 'player'; const facing = o.facing || (side === 'enemy' ? -1 : 1);
 const time = o.time || 0; const bob = o.bob || 0; const team = side === 'player' ? GOLD : side === 'escort' ? '#5ad0e6' : RED; save();
 if (o.alpha !== undefined) alpha(o.alpha); if (o.plinth !== false) {
- paint('#fff2d114'); ell(cx, baseY - 30 * scale, 24 * scale, 35 * scale, 0); // halo vs dark tiles
+ paint('#fff2d114'); ell(cx, baseY - 30 * scale, 24 * scale, 35 * scale, 0); // halo
  paint('#00000073'); ell(cx, baseY + 3 * scale, 25 * scale, 7.5 * scale, 0);
  paint(side === 'enemy' ? '#4a1d12' : side === 'escort' ? '#17414f' : '#4a3510');
  ell(cx, baseY, 24 * scale, 7 * scale, 0);
@@ -516,7 +518,7 @@ const main = t.color, dark = sh(0.62), light = sh(1.28); if (body === 'beast') {
  }
  if (ex === 'quiver') {
  save(); tr(-13, -40); C.rotate(0.35); box(-3.4, -8, 7, 19, '#6e4a26', 1.3); for (const qx of [-1.6, 1.6]) {
-  lm(qx, -8, qx, -17, 2, '#cfd6dd'); pp([[qx - 2.6, -17], [qx + 2.6, -17], [qx, -12]], RED, false);
+  lm(qx, -8, qx, -17, 2, STEEL); pp([[qx - 2.6, -17], [qx + 2.6, -17], [qx, -12]], RED, false);
  }
  restore();
  }
@@ -613,7 +615,7 @@ function chip(cx, cy, label, color, size = 13) {
 if (defer) { queued.push([cx, cy, label, color, size]); return; }
 C.font = font(800, size); const w = C.measureText(label).width + 18;
 cx = max(BX + w / 2, min(BX + BOARD.w - w / 2, cx)); cy = max(BY + 16, cy);
-for (let k = 0; k < 3; k++) for (const r of chips) // stack up, or below at top
+for (let k = 0; k < 3; k++) for (const r of chips) // stack / drop below
  if (abs(cx - r[0]) < (w + r[2]) / 2 && abs(cy - r[1]) < size * 1.7)
   cy = r[1] - size * 1.85 >= BY + 16 ? r[1] - size * 1.85 : r[1] + size * 1.85;
 chips.push([cx, cy, w]);
@@ -731,17 +733,17 @@ function drawTargetPreview(G, selected, time) {
   }
  }
 }
-function curvedArrow(G,a,b,col,w,al,time){ // dashed telegraph arrow, tile center to tile center
+function curvedArrow(G,a,b,col,w,al,time){ // telegraph arrow
  const mx=(a.x+b.x)/2, my=min(a.y,b.y)-56-abs(b.x-a.x)*0.1; save(); alpha(al);
  pen(col,w); C.lineCap='round'; dash([8,6]); C.lineDashOffset=G.reducedMotion?0:-time/36;
- C.shadowColor=col; C.shadowBlur=al>0.9?8:0; move(a.x,a.y-46);
+ shad(col, al > 0.9 ? 8 : 0); move(a.x,a.y-46);
  quad(mx,my,b.x,b.y-46); stroke(); dash([]);
  const ang=atan2(b.y-46-my,b.x-mx); paint(col);
  poly([[b.x,b.y-44],[b.x-cos(ang-0.45)*16,b.y-44-sin(ang-0.45)*16],
   [b.x-cos(ang+0.45)*16,b.y-44-sin(ang+0.45)*16]]); fill(); restore();
 }
 const SPECIAL_ICON = { ignite: ['flame', EMBER, 25, -25], flood: ['drop', BLUE, -25, -25],
- raise: ['tower', '#cfd6dd', 25, 25], heal: ['cross', GREEN, -25, 25] };
+ raise: ['tower', STEEL, 25, 25], heal: ['cross', GREEN, -25, 25] };
 const SPECIAL_LABEL = { ignite: 'IGNITE!', flood: 'FLOOD!', raise: 'RAISE WALL', heal: 'HEAL +8' };
 function specialBadge(special, focus, ringTile = true) {
  const [shape, color, dx, dy] = SPECIAL_ICON[special.kind];
@@ -752,7 +754,7 @@ function specialBadge(special, focus, ringTile = true) {
  drawGlyph(shape, x, y, 17, color); restore();
  if (focus) chip(c.x, c.y - 52, SPECIAL_LABEL[special.kind], color, 12.5);
 }
-function drawIntents(G, time) { // telegraphed foe attacks + specials + shrine rush
+function drawIntents(G, time) { // foe telegraphs
  const state = G.battle; if (state.phase !== 'player' || G.busy || state.result) return;
  const hoverId = G.hoverTile ? unitAt(state, G.hoverTile.x, G.hoverTile.y)?.id : null;
  const ringed = new Set(); // one dashed ring per special tile
@@ -771,19 +773,19 @@ function drawIntents(G, time) { // telegraphed foe attacks + specials + shrine r
   const b = tc(it.tx, it.ty);
   curvedArrow(G, uc(foe), b, it.kind === 'shrine' ? GOLD : RED,
    focus ? 3.4 : 2.2, focus ? 0.95 : 0.4, time);
-  if (focus || it.lethal) midChip(uc(foe), b, -84, it.kind === 'shrine' ? 'SHRINE!' :
+  if (focus || it.lethal || it.ctrKill || it.kind === 'shrine') midChip(uc(foe), b, -84, it.kind === 'shrine' ? 'SHRINE!' :
    '!' + (it.lethal ? ' LETHAL ' : ' ~') + it.dmg + ' DMG' +
    (it.ctr ? ' CTR ' + it.ctr + (it.ctrKill ? ' KILL' : '') : ''),
    it.lethal ? GOLD : BLUSH, 12.5);
  }
 }
 // ---- battle effects ----
-const ageOf = (fx, dur, time) => (time - fx.born) / dur; // 0..1 over the effect
+const ageOf = (fx, dur, time) => (time - fx.born) / dur; // 0..1
 const ageIn = (fx, dur, time) => { const a = ageOf(fx, dur, time); return a >= 0 && a <= 1 ? a : -1; };
 function drawFx(G, time) {
 for (const fx of G.tileFx || []) {
  const age = ageIn(fx, 620, time); if (age < 0) continue; const c = uc(fx);
- const col = fx.kind === 'flood' ? '#7cc4ee' : fx.kind === 'ignite' ? EMBER : '#cfd6dd'; save();
+ const col = fx.kind === 'flood' ? '#7cc4ee' : fx.kind === 'ignite' ? EMBER : STEEL; save();
  alpha(1 - age); paint(col); const flip = abs(cos(age * PI));
  frect(c.x - 34 * flip, c.y - 34, 68 * flip, 68); alpha((1 - age) * 0.9); pen(col, 3.4);
  ring(c.x, c.y, 14 + age * 52); for (let i = 0; i < 7; i++) {
@@ -807,26 +809,26 @@ for (const p of G.projectiles || []) {
  const ang = atan2((p.y1 - p.y0) - cos(age * PI) * p.arc * PI / max(1, abs(p.x1 - p.x0)) * sign(p.x1 - p.x0 || 1), p.x1 - p.x0);
  save(); tr(x, y); if (p.kind === 'arrow' || p.kind === 'bolt') {
  C.rotate(ang); pen('#e8dcc0', 2.6);
- seg(-13, 0, 9, 0); paint('#cfd6dd');
+ seg(-13, 0, 9, 0); paint(STEEL);
  poly([[9, -3.4], [16, 0], [9, 3.4]]); fill(); paint(p.color);
  move(-13, 0); line(-19, -4.6); line(-17, 0); line(-19, 4.6); fillPath();
  } else if (p.kind === 'stone') {
  dc(0, 0, 5, '#9a8f7a');
  } else {
- C.shadowColor = p.color; C.shadowBlur = 14; dot(0, 0, p.kind === 'flame' ? 7.4 : 6, p.color);
+ shad(p.color, 14); dot(0, 0, p.kind === 'flame' ? 7.4 : 6, p.color);
  dot(-2, -2, 2.4, '#ffffffe6'); alpha(0.4); dot(-(p.x1 - p.x0) * 0.03, 2, 4.4, p.color);
  }
  restore();
 }
 for (const s of G.slashes || []) {
  const age = ageIn(s, 300, time); if (age < 0) continue; save(); alpha(1 - age);
- pen(s.color, 5 - age * 2.4); C.shadowColor = s.color; C.shadowBlur = 9; begin();
+ pen(s.color, 5 - age * 2.4); shad(s.color, 9); begin();
  C.arc(s.x, s.y, 30, s.dir > 0 ? -1.9 + age * 2.2 : PI + 1.9 - age * 2.2,
  s.dir > 0 ? -0.7 + age * 2.2 : PI + 0.7 - age * 2.2, s.dir < 0); stroke(); restore();
 }
 for (const b of G.bolts || []) {
  const age = ageIn(b, 340, time); if (age < 0) continue; save(); alpha(1 - age);
- pen(b.color, 3.2); C.shadowColor = b.color; C.shadowBlur = 12; begin();
+ pen(b.color, 3.2); shad(b.color, 12); begin();
  b.pts.forEach((pt, i) => i ? line(pt.x, pt.y) : mv(pt.x, pt.y)); stroke();
  pen('#ffffffd9', 1.3); stroke(); restore();
 }
@@ -1175,7 +1177,7 @@ const tabs = [['codex', 'CODEX ' + p.codex.length + '/24'], ['relics', 'RELICS '
   save(); rr(x, y, 300, 78, 10); C.clip(); drawCharacter(t, x + 31, y + 74, 0.88, {
   side:i < 12 ? 'player' : 'enemy', time,   bob:bob(G, time, i * 1.1, 1.4) }); restore(); head(t.name, x + 70, y + 20, 17, INK);
   text('HP ' + t.hp + ' ATK ' + t.atk + ' DEF ' + t.def + ' MOVE ' + t.move + ' RNG ' + t.rMin + '-' + t.rMax,
-  x + 70, y + 39, 12.5, DIM); wrap(t.codex, x + 70, y + 55, 218, 11, DIM, 12.5); // 2 lines end y+73 < card 78
+  x + 70, y + 39, 12.5, DIM); wrap(t.codex, x + 70, y + 55, 218, 11, DIM, 12.5); // fits card 78
  } else {
   ctext('???', x + 150, y + 30, 20, DIM); ctext(i < 12 ? 'field this class in battle' : 'defeat this foe in battle',
   x + 150, y + 56, 13, DIM, 600);
@@ -1213,7 +1215,7 @@ function drawHelp(G, time) {
 backdrop(time); topBar(G, 'How to play'); panel(190, 78, 900, 560); const lines = [ // 'head|body' rows
  'THE CORE VERB|Spend Momentum to redraw the field: RAISE (-3), FLOOD (-3), IGNITE (-2). Hover for price chip + ghost. Max 2/turn.',
  'MOMENTUM|Start 4 (6 in battles 1-3, 10, 12). +2/kill, +1 per ally on ley at turn end (max +2), +3 Rally. Cap 10.',
- 'UNITS|2 AP each: move + attack, move + ability, or move twice (attack ends the turn, Skirmisher excepted). Gold ellipse = ally, red diamond = foe, triangle = escort. Blue = movement, red = range. Red dashed arrows forecast foe attacks; a line to a corner badge forecasts a special (flame/drop/tower/cross) — move, wall or flood to break them.',
+ 'UNITS|2 AP each: move + attack, move + ability, or move twice (attack ends the turn, Skirmisher excepted). Gold ellipse = ally, red diamond = foe, triangle = escort. Blue = movement, red = range. Red dashed arrows forecast foe attacks (upkeep included); a line to a corner badge forecasts a special (flame/drop/tower/cross) — move, wall or flood to break them.',
  'TERRAIN|Forest -20% to be hit. High ground +10% hit, +1 dmg. Water +40% to be hit, slows, conducts lightning. Fire 3/turn. Walls block movement and sight.',
  'OBJECTIVES|Rout, seize, defend (stand ON shrine tiles; foe must hold 2 of your turns), escort, survive. Gold pulse = objective. Stalled 3 turns: hint + surrender.',
  'COLLECTION|84 = 24 codex + 24 relics (draft 1 of 3 after victories) + 36 medals. Daily/Endless feed the same collection.',
