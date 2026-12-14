@@ -178,7 +178,7 @@ function tileAction(x, y) {
  }
 }
 function handleAction(action) {
- G.buttons = []; // stale buttons never fire twice / across screens
+ G.buttons = []; // stale
  const p = G.profile; if (action === 'menu') { show('title'); G.battle = null; G.busy = false; G.queue = []; }
  else if (action === 'help') { if (G.screen === 'help') show(G.backTo || 'title');
   else { G.backTo = G.screen; show('help'); } }
@@ -223,7 +223,7 @@ function handleAction(action) {
   toast('Battle speed ' + G.speed + 'x'); }
  else if (action === 'endTurn') endTurn();
 }
-function undoMove() { // undo move, pre-commit only
+function undoMove() {
  const u = G.undo, state = G.battle;
  if (!u || !state || G.busy || state.result || state.phase !== 'player') return;
  const unit = unitById(u.unitId);
@@ -239,7 +239,7 @@ function advanceSelection() {
 function canvasPos(ev) {
  const rect = canvas.getBoundingClientRect(); return { x: (ev.clientX - rect.left) / rect.width * W, y: (ev.clientY - rect.top) / rect.height * H };
 }
-const tileAtPos = (pos) => { // board tile under a canvas point, or null
+const tileAtPos = (pos) => {
  const tx = floor((pos.x - BOARD.x) / BOARD.tile), ty = floor((pos.y - BOARD.y) / BOARD.tile);
  return tx >= 0 && tx < 10 && ty >= 0 && ty < 8 ? { x: tx, y: ty } : null;
 };
@@ -250,16 +250,16 @@ canvas.addEventListener('pointermove', (ev) => {
   if (btn) G.atlasFocus = Number(btn.action.slice(7));
  }
 }); canvas.addEventListener('pointerdown', (ev) => {
- if (ev.button > 0) return; // primary button only
+ if (ev.button > 0) return;
  if (ev.isTrusted) unlockAudio(); const pos = canvasPos(ev);
  const btn = [...G.buttons].reverse().find((b) => inBtn(b, pos));
  if (btn) { handleAction(btn.action); return; }
- if (G.screen === 'battle') { // pressed tile, not stale hover
+ if (G.screen === 'battle') {
   const tile = tileAtPos(pos); if (tile) { G.hoverTile = tile; tileAction(tile.x, tile.y); }
  }
 }); document.addEventListener('keydown', (ev) => {
  if (ev.isTrusted) unlockAudio(); const k = ev.key.toLowerCase(); if (k === 'h') { handleAction('help'); return; }
- if (G.screen !== 'battle' || !G.battle) { // keys, every screen
+ if (G.screen !== 'battle' || !G.battle) {
   if (k === 'escape' && G.screen !== 'settlement' && G.screen !== 'draft') handleAction('back');
   else if (G.screen === 'draft' && ['1', '2', '3'].includes(k) && G.draft?.[+k - 1])
    handleAction('draft:' + G.draft[+k - 1].id);
@@ -281,7 +281,7 @@ canvas.addEventListener('pointermove', (ev) => {
   G.cursor.x = max(0, min(9, G.cursor.x + moves[k][0]));
   G.cursor.y = max(0, min(7, G.cursor.y + moves[k][1])); G.hoverTile = { ...G.cursor }; ev.preventDefault();
  } else if (k === 'enter' || k === ' ') { tileAction(G.cursor.x, G.cursor.y); ev.preventDefault(); }
- else if (G.busy) return; // keys wait out enemy phase
+ else if (G.busy) return;
  else if (k === 'tab') {
   const allies = aliveUnits(G.battle, 'player');
   const idx = allies.findIndex((u) => u.id === G.selectedId); const next = allies[(idx + 1) % allies.length];
@@ -340,7 +340,7 @@ function stageShot(shot) {
 }
 if (shotMode) stageShot(shotMode);
 function frame(now) { setMusicScene(G.screen === 'battle' ? 'battle' : 'menu');
- if (G.screen === 'battle' && G.busy && G.queue.length && now >= G.nextStepAt) { // Help/Menu pause
+ if (G.screen === 'battle' && G.busy && G.queue.length && now >= G.nextStepAt) {
   const step = G.queue.shift(); present(step.run()); if (!G.queue.length || (G.battle && G.battle.result)) {
    G.busy = false; G.queue = []; advanceSelection(); if (G.battle && !G.battle.result && G.battle.phase === 'player') {
     banner('YOUR TURN', 'Turn ' + G.battle.turn + ' · ' + objectiveLine(G.battle), 1150); sfx.turn();
@@ -361,6 +361,9 @@ function frame(now) { setMusicScene(G.screen === 'battle' ? 'battle' : 'menu');
  G.floats = G.floats.filter((f) => now - f.born < 1150); G.projectiles = G.projectiles.filter((p) => now - p.born < p.dur + 60);
  G.slashes = G.slashes.filter((p) => now - p.born < 320); G.bolts = G.bolts.filter((p) => now - p.born < 360);
  G.rings = G.rings.filter((p) => now - p.born < 580); G.deathFx = G.deathFx.filter((p) => now - p.born < 800);
- G.tileFx = G.tileFx.filter((p) => now - p.born < 640); if (now >= G.shakeUntil) G.shakeMag = 0; render(G, ctx, now); requestAnimationFrame(frame);
+ G.tileFx = G.tileFx.filter((p) => now - p.born < 640); if (now >= G.shakeUntil) G.shakeMag = 0;
+ const bw = floor(W * min(2, globalThis.devicePixelRatio || 1) + .5); // retina backing
+ if (canvas.width !== bw) { canvas.width = bw; canvas.height = floor(bw * H / W + .5); }
+ ctx.setTransform(bw / W, 0, 0, bw / W, 0, 0); render(G, ctx, now); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
